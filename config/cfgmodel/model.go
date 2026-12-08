@@ -7,7 +7,7 @@ import (
 )
 
 // GroupConfig is the config for a specific group of floating IPs and servers to watch.
-// The group is independent from other groups and can have its own Hetzner API token, so
+// The group is independent from other groups and can have its own provider credentials, so
 // you could use it to watch resources from different accounts.
 type GroupConfig struct {
 	// A unique ID for the group. It will be used in metrics and logs.
@@ -40,12 +40,16 @@ type GroupConfig struct {
 	PlanApplyWithUnkownStatus bool `koanf:"plan_apply_with_unknown_status"`
 
 	// Provider is the name of the cloud provider that the group is using.
-	// Supported values: "hetzner", "mock".
+	// Supported values: "hetzner", "scaleway", "mock".
 	Provider string `koanf:"provider"`
 
 	// Hetzner is the Hetzner-specific configuration.
 	// nil when using a different provider.
 	Hetzner *HetznerProviderConfig `koanf:"hetzner"`
+
+	// Scaleway is the Scaleway-specific configuration.
+	// nil when using a different provider.
+	Scaleway *ScalewayProviderConfig `koanf:"scaleway"`
 
 	// Mock is the mock provider configuration.
 	// nil when using a different provider.
@@ -69,8 +73,9 @@ func (c GroupConfig) Validate() error {
 	return validation.ValidateStruct(&c,
 		validation.Field(&c.ID, validation.Required),
 		validation.Field(&c.DisplayName, validation.Required),
-		validation.Field(&c.Provider, validation.Required, validation.In("hetzner", "mock")),
+		validation.Field(&c.Provider, validation.Required, validation.In("hetzner", "scaleway", "mock")),
 		validation.Field(&c.Hetzner, validation.When(c.Provider == "hetzner", validation.Required)),
+		validation.Field(&c.Scaleway, validation.When(c.Provider == "scaleway", validation.Required)),
 		validation.Field(&c.Mock, validation.When(c.Provider == "mock", validation.Required)),
 		validation.Field(&c.Checks),
 	)

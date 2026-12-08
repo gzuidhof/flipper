@@ -8,7 +8,7 @@ type Resources []Resource
 // Resource is a common interface for cloud/infra resources.
 type Resource interface {
 	// ID returns the unique identifier of the resource.
-	// Currently as we only support Hetzner, this is the Hetzner ID converted to a string.
+	// This is the provider-specific ID as a string.
 	ID() string
 
 	// Equal returns true if the two resources are equal.

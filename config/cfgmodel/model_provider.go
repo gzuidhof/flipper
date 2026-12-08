@@ -2,6 +2,7 @@ package cfgmodel
 
 import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/go-ozzo/ozzo-validation/v4/is"
 )
 
 // HetznerProviderConfig is the config for authenticating with Hetzner.
@@ -40,6 +41,51 @@ type HetznerSelector struct {
 func (c HetznerSelector) Validate() error {
 	return validation.ValidateStruct(&c,
 		validation.Field(&c.LabelSelector, validation.Required),
+	)
+}
+
+// ScalewayProviderConfig is the config for authenticating with Scaleway.
+type ScalewayProviderConfig struct {
+	// AccessKey and SecretKey of a Scaleway API key.
+	AccessKey string `koanf:"access_key"`
+	SecretKey string `koanf:"secret_key"`
+
+	// ProjectID is the ID of the project that holds the floating IPs and servers.
+	ProjectID string `koanf:"project_id"`
+
+	// Zones to watch, e.g. "fr-par-1". Flexible IPs can only move between servers in the same zone.
+	Zones []string `koanf:"zones"`
+
+	FloatingIPs ScalewaySelector `koanf:"floating_ips"`
+	Servers     ScalewaySelector `koanf:"servers"`
+}
+
+// Validate validates the Scaleway config.
+func (c ScalewayProviderConfig) Validate() error {
+	return validation.ValidateStruct(&c,
+		validation.Field(&c.AccessKey, validation.Required),
+		validation.Field(&c.SecretKey, validation.Required),
+		validation.Field(&c.ProjectID, validation.Required, is.UUID),
+		validation.Field(&c.Zones, validation.Required, validation.Each(validation.By(checkScalewayZone))),
+		validation.Field(&c.FloatingIPs, validation.Required),
+		validation.Field(&c.Servers, validation.Required),
+	)
+}
+
+// ScalewaySelector is a selector for a group of resources on Scaleway.
+type ScalewaySelector struct {
+	// Tags a resource must all have (exact match), e.g. "role=loadbalancer".
+	Tags []string `koanf:"tags"`
+
+	// ExcludeTags skips resources that have any of these tags (exact match), e.g. "flipper_disable".
+	ExcludeTags []string `koanf:"exclude_tags"`
+}
+
+// Validate validates the Scaleway selector.
+func (c ScalewaySelector) Validate() error {
+	return validation.ValidateStruct(&c,
+		validation.Field(&c.Tags, validation.Required, validation.Each(validation.Required)),
+		validation.Field(&c.ExcludeTags, validation.Each(validation.Required)),
 	)
 }
 

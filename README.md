@@ -39,9 +39,9 @@ groups:
   - id: "some_group_id"
     display_name: "My Group Name"
     readonly: false # In readonly `flipper` will not take actions.
-    provider: "hetzner"
+    provider: "hetzner" # "hetzner" or "scaleway".
 
-    # How often should we talk to Hetzner to look for changes w.r.t. the infra itself?
+    # How often should we talk to the cloud provider to look for changes w.r.t. the infra itself?
     poll_interval: 60s
 
     # How long to wait after applying a plan before allowing another plan. Default is 0 (disabled).
@@ -56,6 +56,19 @@ groups:
         label_selector: "environment=dev,role=loadbalancer,service=my-service"
       floating_ips:
         label_selector: "environment=dev,service=my-service"
+
+    # For Scaleway, use `provider: "scaleway"` with this block instead of `hetzner`.
+    # See "Scaleway" below and scaleway-flipper.example.yaml.
+    # scaleway:
+    #   access_key: "SCWXXXXXXXXXXXXXXXXX"
+    #   secret_key: "..."
+    #   project_id: "11111111-1111-1111-1111-111111111111"
+    #   zones: ["fr-par-1"]
+    #   servers:
+    #     tags: ["environment=dev", "role=loadbalancer"] # Resources must have all of these tags.
+    #     exclude_tags: ["flipper_disable"] # Resources with any of these tags are ignored.
+    #   floating_ips:
+    #     tags: ["environment=dev", "role=floating-ip"]
     
     checks:
       - id: "some_health_check_id"
@@ -126,7 +139,7 @@ flipper --config /path/to/flipper.yaml monitor
 
 Flipper is shipped as a standalone binary you can run on any server.
 
-It polls Hetzner for the available floating IPs and the target servers periodically.
+It polls the cloud provider for the available floating IPs and the target servers periodically.
 
 It performs health checks on an interval to all servers.
 
@@ -186,7 +199,29 @@ By default Flipper waits until it knows the health state of all servers before e
 
 ## Supported cloud providers
 
-It currently only supports **Hetzner** floating IPs and servers. This should be fairly easy to expand in the future.
+* **Hetzner**: floating IPs and servers, selected with label selectors.
+* **Scaleway**: routed flexible IPs and Instances, selected with tags.
+
+### Scaleway
+Floating IPs are Scaleway flexible IPs (routed IPv4 and IPv6), servers are Instances. Both are selected by tags:
+a resource must have all `tags` (exact match) and none of the `exclude_tags`. Scaleway tags are plain strings, flipper
+gives a meaning to these `key=value` tags:
+
+* `location=<name>`: the location used for targeting, defaults to the zone (e.g. `fr-par-1`).
+* `resource_index=<n>`: see [`resource_index`](#resource_index).
+* `name=<name>`: display name for a flexible IP, defaults to its address.
+
+The network zone is the Scaleway zone, flexible IPs only move between servers in the same zone. You can watch multiple
+zones in one group with `zones`.
+
+Health checks use the server's own public IPs, not the flexible IPs attached to it. A routed IPv6 is a `/64` prefix
+configured with SLAAC, flipper checks the address derived from the server's MAC address (EUI-64) in that prefix.
+
+Moving an IP does not change the network config of the servers, so every server should have all floating IPs it can
+receive configured on its interface.
+
+The API key needs to list and update Instance IPs and list Instances in the project, e.g. the `InstancesFullAccess`
+permission set scoped to that project.
 
 
 ## Tips

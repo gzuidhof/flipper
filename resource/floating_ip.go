@@ -18,6 +18,10 @@ type FloatingIP struct {
 	// Only set when Provider is ProviderNameHetzner.
 	HetznerID int64
 
+	// ScalewayID is the unique ID of the floating IP in Scaleway.
+	// Only set when Provider is ProviderNameScaleway.
+	ScalewayID string
+
 	// MockID is the unique identifier of the floating IP in the mock provider.
 	// Only set when Provider is ProviderNameMock.
 	MockID int64
@@ -26,7 +30,7 @@ type FloatingIP struct {
 	FloatingIPName string
 
 	// Location is the datacenter where the floating IP is located.
-	// This is generally `fsn1` or `nbg1`.
+	// For example `fsn1` on Hetzner, or a `location` tag value on Scaleway.
 	Location string
 
 	// NetworkZone is the network zone where the floating IP is located.
@@ -58,6 +62,8 @@ func (f FloatingIP) ID() string {
 	switch f.Provider {
 	case ProviderNameHetzner:
 		return fmt.Sprint(f.HetznerID)
+	case ProviderNameScaleway:
+		return f.ScalewayID
 	case ProviderNameMock:
 		return fmt.Sprint(f.MockID)
 	default:
