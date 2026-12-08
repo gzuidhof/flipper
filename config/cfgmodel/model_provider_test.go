@@ -38,6 +38,9 @@ func TestScalewayGroupConfigValidate(t *testing.T) {
 		{name: "missing_access_key", modify: func(c *GroupConfig) { c.Scaleway.AccessKey = "" }},
 		{name: "missing_secret_key", modify: func(c *GroupConfig) { c.Scaleway.SecretKey = "" }},
 		{name: "invalid_project_id", modify: func(c *GroupConfig) { c.Scaleway.ProjectID = "123" }},
+		{name: "project_id_not_canonical", modify: func(c *GroupConfig) {
+			c.Scaleway.ProjectID = "22222222222222222222222222222222"
+		}},
 		{name: "missing_zones", modify: func(c *GroupConfig) { c.Scaleway.Zones = nil }},
 		{name: "invalid_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"paris"} }},
 		{name: "unknown_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"xx-abc-9"} }},

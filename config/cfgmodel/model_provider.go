@@ -2,7 +2,6 @@ package cfgmodel
 
 import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
-	"github.com/go-ozzo/ozzo-validation/v4/is"
 )
 
 // HetznerProviderConfig is the config for authenticating with Hetzner.
@@ -65,7 +64,7 @@ func (c ScalewayProviderConfig) Validate() error {
 	return validation.ValidateStruct(&c,
 		validation.Field(&c.AccessKey, validation.Required),
 		validation.Field(&c.SecretKey, validation.Required),
-		validation.Field(&c.ProjectID, validation.Required, is.UUID),
+		validation.Field(&c.ProjectID, validation.Required, validation.By(checkUUID)),
 		validation.Field(&c.Zones, validation.Required, validation.Each(validation.By(checkScalewayZone))),
 		validation.Field(&c.FloatingIPs, validation.Required),
 		validation.Field(&c.Servers, validation.Required),

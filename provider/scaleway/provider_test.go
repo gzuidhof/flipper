@@ -263,8 +263,24 @@ func TestCheckAccess(t *testing.T) {
 	assert.Equal(t, uint32(1), *api.ipRequests[0].PerPage)
 	require.Len(t, api.serverRequests, 1)
 
-	api.listErr = &scw.PermissionsDeniedError{}
-	require.ErrorIs(t, p.checkAccess(context.Background()), api.listErr)
+	for _, err := range []error{
+		&scw.PermissionsDeniedError{},
+		&scw.DeniedAuthenticationError{},
+		&scw.ResponseError{StatusCode: http.StatusUnauthorized},
+	} {
+		api.listErr = err
+		require.ErrorIs(t, p.checkAccess(context.Background()), err)
+	}
+
+	// Outages and network errors don't stop flipper from starting.
+	for _, err := range []error{
+		&scw.ResponseError{StatusCode: http.StatusServiceUnavailable},
+		&scw.ResponseError{StatusCode: http.StatusTooManyRequests},
+		errors.New("connection refused"),
+	} {
+		api.listErr = err
+		require.NoError(t, p.checkAccess(context.Background()))
+	}
 }
 
 func TestAssignFloatingIP(t *testing.T) {

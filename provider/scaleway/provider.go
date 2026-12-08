@@ -44,7 +44,7 @@ type Provider struct {
 }
 
 // NewProvider creates a new Scaleway provider for a given group.
-// It lists resources once to check that the API key is valid and has the required permissions.
+// It lists resources once to check that the API key is valid and can list resources.
 func NewProvider(ctx context.Context, cfg cfgmodel.GroupConfig) (*Provider, error) {
 	if cfg.Scaleway == nil {
 		return nil, fmt.Errorf("scaleway config is required")
@@ -91,7 +91,8 @@ func newProvider(api instanceAPI, cfg cfgmodel.GroupConfig) (*Provider, error) {
 	return &Provider{api: api, cfg: cfg, zones: zones, retryDelay: defaultRetryDelay}, nil
 }
 
-// checkAccess lists a single IP and server in every zone, which fails if the API key is invalid or lacks permissions.
+// checkAccess lists a single IP and server in every zone, to fail early on an invalid API key or missing permissions.
+// Other errors, e.g. an API outage, are only logged so they don't stop flipper from starting.
 func (p *Provider) checkAccess(ctx context.Context) error {
 	perPage := uint32(1)
 	for _, zone := range p.zones {
@@ -100,18 +101,24 @@ func (p *Provider) checkAccess(ctx context.Context) error {
 			Project: &p.cfg.Scaleway.ProjectID,
 			PerPage: &perPage,
 		}, scw.WithContext(ctx))
-		if err != nil {
-			return fmt.Errorf("failed to list scaleway IPs in %s, check the API key and its permissions: %w", zone, err)
+		if err == nil {
+			_, err = p.api.ListServers(&instance.ListServersRequest{
+				Zone:    zone,
+				Project: &p.cfg.Scaleway.ProjectID,
+				PerPage: &perPage,
+			}, scw.WithContext(ctx))
+		}
+		if err == nil {
+			continue
 		}
 
-		_, err = p.api.ListServers(&instance.ListServersRequest{
-			Zone:    zone,
-			Project: &p.cfg.Scaleway.ProjectID,
-			PerPage: &perPage,
-		}, scw.WithContext(ctx))
-		if err != nil {
-			return fmt.Errorf("failed to list scaleway servers in %s, check the API key and its permissions: %w", zone, err)
+		if isConfigError(err) {
+			return fmt.Errorf("failed to list scaleway resources in %s, check the API key and its permissions: %w", zone, err)
 		}
+		slog.WarnContext(ctx, "Could not check Scaleway access, continuing",
+			slog.String("zone", string(zone)),
+			slog.String("error", err.Error()),
+		)
 	}
 	return nil
 }
@@ -360,6 +367,23 @@ func isTransient(err error) bool {
 		return respErr.StatusCode == http.StatusConflict ||
 			respErr.StatusCode == http.StatusTooManyRequests ||
 			respErr.StatusCode >= http.StatusInternalServerError
+	}
+	return false
+}
+
+// isConfigError returns true for API errors caused by the configuration, e.g. an invalid API key or project.
+func isConfigError(err error) bool {
+	var authErr *scw.DeniedAuthenticationError
+	var permErr *scw.PermissionsDeniedError
+	var argsErr *scw.InvalidArgumentsError
+	if errors.As(err, &authErr) || errors.As(err, &permErr) || errors.As(err, &argsErr) {
+		return true
+	}
+
+	var respErr *scw.ResponseError
+	if errors.As(err, &respErr) {
+		return respErr.StatusCode >= http.StatusBadRequest && respErr.StatusCode < http.StatusInternalServerError &&
+			respErr.StatusCode != http.StatusRequestTimeout && respErr.StatusCode != http.StatusTooManyRequests
 	}
 	return false
 }

@@ -220,7 +220,8 @@ Moving an IP does not change the network config of the servers, so every server 
 receive configured on its interface.
 
 The API key needs to list and update Instance IPs and list Instances in the project, e.g. the `InstancesFullAccess`
-permission set scoped to that project. Flipper checks this at startup.
+permission set scoped to that project. At startup flipper only checks that it can list them, a missing update
+permission shows up when it first moves an IP.
 
 
 ## Tips
