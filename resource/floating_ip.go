@@ -30,7 +30,7 @@ type FloatingIP struct {
 	FloatingIPName string
 
 	// Location is the datacenter where the floating IP is located.
-	// For example `fsn1` on Hetzner, or a `location` tag value on Scaleway.
+	// For example `fsn1` on Hetzner, or the zone (e.g. `fr-par-1`) on Scaleway.
 	Location string
 
 	// NetworkZone is the network zone where the floating IP is located.

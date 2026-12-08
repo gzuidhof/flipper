@@ -205,15 +205,13 @@ By default Flipper waits until it knows the health state of all servers before e
 ### Scaleway
 Floating IPs are Scaleway flexible IPs (routed IPv4 and IPv6), servers are Instances. Both are selected by tags:
 a resource must have all `tags` (exact match) and none of the `exclude_tags`. Flipper lists the project's IPs and
-Instances and matches tags itself. Scaleway tags are plain strings, flipper
-gives a meaning to these `key=value` tags:
+Instances and matches tags itself. Scaleway tags are plain strings, flipper gives a meaning to these `key=value` tags:
 
-* `location=<name>`: the location used for targeting, defaults to the zone (e.g. `fr-par-1`).
 * `resource_index=<n>`: see [`resource_index`](#resource_index).
 * `name=<name>`: display name for a flexible IP, defaults to its address.
 
-The network zone is the Scaleway zone, flexible IPs only move between servers in the same zone. You can watch multiple
-zones in one group with `zones`.
+Both the location and the network zone are the Scaleway zone (e.g. `fr-par-1`), as flexible IPs only move between
+servers in the same zone. You can watch multiple zones in one group with `zones`.
 
 Health checks use the server's own public IPs, not the flexible IPs attached to it. A routed IPv6 is a `/64` prefix
 configured with SLAAC, flipper checks the address derived from the server's MAC address (EUI-64) in that prefix.

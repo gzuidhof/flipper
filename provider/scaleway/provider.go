@@ -245,7 +245,7 @@ func (p *Provider) floatingIP(ip *instance.IP) (resource.FloatingIP, error) {
 		Provider:       p.Name(),
 		ScalewayID:     ip.ID,
 		FloatingIPName: name,
-		Location:       location(ip.Tags, ip.Zone),
+		Location:       string(ip.Zone),
 		NetworkZone:    string(ip.Zone),
 		IP:             addr,
 		CurrentTarget:  currentTarget,
@@ -286,21 +286,13 @@ func (p *Provider) server(ctx context.Context, srv *instance.Server, floatingIPI
 		Provider:      p.Name(),
 		ScalewayID:    srv.ID,
 		ServerName:    srv.Name,
-		Location:      location(srv.Tags, srv.Zone),
+		Location:      string(srv.Zone),
 		NetworkZone:   string(srv.Zone),
 		ResourceIndex: resourceIndexFromTags(srv.Tags),
 		PublicIPv4:    ipv4,
 		PublicIPv6:    ipv6,
 		URL:           fmt.Sprintf("https://console.scaleway.com/instance/servers/%s/%s/overview", srv.Zone, srv.ID),
 	}
-}
-
-// location returns the value of the `location` tag, falling back to the zone.
-func location(tags []string, zone scw.Zone) string {
-	if loc, ok := tagValue(tags, tagKeyLocation); ok && loc != "" {
-		return loc
-	}
-	return string(zone)
 }
 
 // AssignFloatingIP targets a floating IP at a server.

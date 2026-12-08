@@ -9,7 +9,6 @@ import (
 // Tags with a special meaning to flipper, in `key=value` form.
 const (
 	tagKeyName          = "name"
-	tagKeyLocation      = "location"
 	tagKeyResourceIndex = "resource_index"
 )
 
