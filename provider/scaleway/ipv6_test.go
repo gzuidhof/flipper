@@ -40,18 +40,25 @@ func TestTargetIPv6Address(t *testing.T) {
 			expected: "2001:bc8:711:baa6::",
 		},
 		{
+			name:     "not_slash_64",
+			address:  "2001:bc8:711:ba00::",
+			netmask:  "56",
+			mac:      "de:00:00:12:34:56",
+			expected: "",
+		},
+		{
 			name:     "invalid_mac",
 			address:  "2001:bc8:711:baa6::",
 			netmask:  "64",
 			mac:      "",
-			expected: "invalid IP",
+			expected: "",
 		},
 		{
 			name:     "not_ipv6",
 			address:  "51.15.0.1",
 			netmask:  "32",
 			mac:      "de:00:00:12:34:56",
-			expected: "invalid IP",
+			expected: "",
 		},
 	}
 
@@ -64,7 +71,14 @@ func TestTargetIPv6Address(t *testing.T) {
 				Netmask: tt.netmask,
 				Family:  instance.ServerIPIPFamilyInet6,
 			}
-			assert.Equal(t, tt.expected, targetIPv6Address(ip, tt.mac).String())
+			addr, err := targetIPv6Address(ip, tt.mac)
+			if tt.expected == "" {
+				assert.Error(t, err)
+				assert.False(t, addr.IsValid())
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, addr.String())
 		})
 	}
 }

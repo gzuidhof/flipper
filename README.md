@@ -204,7 +204,8 @@ By default Flipper waits until it knows the health state of all servers before e
 
 ### Scaleway
 Floating IPs are Scaleway flexible IPs (routed IPv4 and IPv6), servers are Instances. Both are selected by tags:
-a resource must have all `tags` (exact match) and none of the `exclude_tags`. Scaleway tags are plain strings, flipper
+a resource must have all `tags` (exact match) and none of the `exclude_tags`. Flipper lists the project's IPs and
+Instances and matches tags itself. Scaleway tags are plain strings, flipper
 gives a meaning to these `key=value` tags:
 
 * `location=<name>`: the location used for targeting, defaults to the zone (e.g. `fr-par-1`).
@@ -221,7 +222,7 @@ Moving an IP does not change the network config of the servers, so every server 
 receive configured on its interface.
 
 The API key needs to list and update Instance IPs and list Instances in the project, e.g. the `InstancesFullAccess`
-permission set scoped to that project.
+permission set scoped to that project. Flipper checks this at startup.
 
 
 ## Tips

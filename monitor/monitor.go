@@ -24,7 +24,7 @@ func buildProvider(ctx context.Context, group cfgmodel.GroupConfig) (resource.Pr
 		}
 		return provider, nil
 	case string(resource.ProviderNameScaleway):
-		provider, err := scaleway.NewProvider(group)
+		provider, err := scaleway.NewProvider(ctx, group)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create scaleway provider: %w", err)
 		}

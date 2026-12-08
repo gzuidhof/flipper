@@ -2,9 +2,12 @@ package scaleway
 
 import (
 	"context"
+	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/gzuidhof/flipper/config/cfgmodel"
 	"github.com/gzuidhof/flipper/resource"
@@ -21,10 +24,17 @@ type fakeAPI struct {
 	ipRequests     []*instance.ListIPsRequest
 	serverRequests []*instance.ListServersRequest
 	updates        []*instance.UpdateIPRequest
+
+	listErr error
+	// updateErrs are returned by successive UpdateIP calls, nil once exhausted.
+	updateErrs []error
 }
 
 func (f *fakeAPI) ListIPs(req *instance.ListIPsRequest, _ ...scw.RequestOption) (*instance.ListIPsResponse, error) {
 	f.ipRequests = append(f.ipRequests, req)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	var ips []*instance.IP
 	for _, ip := range f.ips {
 		if ip.Zone == req.Zone {
@@ -38,6 +48,9 @@ func (f *fakeAPI) ListServers(
 	req *instance.ListServersRequest, _ ...scw.RequestOption,
 ) (*instance.ListServersResponse, error) {
 	f.serverRequests = append(f.serverRequests, req)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	var servers []*instance.Server
 	for _, srv := range f.servers {
 		if srv.Zone == req.Zone {
@@ -49,6 +62,13 @@ func (f *fakeAPI) ListServers(
 
 func (f *fakeAPI) UpdateIP(req *instance.UpdateIPRequest, _ ...scw.RequestOption) (*instance.UpdateIPResponse, error) {
 	f.updates = append(f.updates, req)
+	if len(f.updateErrs) > 0 {
+		err := f.updateErrs[0]
+		f.updateErrs = f.updateErrs[1:]
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &instance.UpdateIPResponse{}, nil
 }
 
@@ -97,7 +117,13 @@ func testAPI() *fakeAPI {
 		Zone:    scw.ZoneFrPar1,
 		Tags:    []string{"role=lb-floating-ip", "flipper_disable"},
 	}
-	// Not all selector tags, should be skipped even if the API returns it.
+	pending := &instance.IP{
+		ID:    "ip-pending",
+		Zone:  scw.ZoneFrPar1,
+		Tags:  []string{"role=lb-floating-ip"},
+		State: instance.IPStatePending,
+	}
+	// Not all selector tags, the API returns everything in the project.
 	partial := &instance.IP{
 		ID:      "ip-other",
 		Address: net.ParseIP("51.15.0.12"),
@@ -126,7 +152,7 @@ func testAPI() *fakeAPI {
 	}
 
 	return &fakeAPI{
-		ips:     []*instance.IP{floatingV4, floatingV6, disabled, partial},
+		ips:     []*instance.IP{floatingV4, floatingV6, disabled, pending, partial},
 		servers: []*instance.Server{srv0, srvDisabled},
 	}
 }
@@ -144,9 +170,9 @@ func TestPoll(t *testing.T) {
 	require.Len(t, api.ipRequests, 1)
 	assert.Equal(t, scw.ZoneFrPar1, api.ipRequests[0].Zone)
 	assert.Equal(t, projectID, *api.ipRequests[0].Project)
-	assert.Equal(t, []string{"role=lb-floating-ip"}, api.ipRequests[0].Tags)
+	assert.Empty(t, api.ipRequests[0].Tags)
 	require.Len(t, api.serverRequests, 1)
-	assert.Equal(t, []string{"role=lb"}, api.serverRequests[0].Tags)
+	assert.Empty(t, api.serverRequests[0].Tags)
 
 	assert.Equal(t, []resource.FloatingIP{
 		{
@@ -213,6 +239,34 @@ func TestPollMultipleZones(t *testing.T) {
 	assert.Equal(t, "nl-ams-1", group.Servers[1].NetworkZone)
 }
 
+func TestPollError(t *testing.T) {
+	t.Parallel()
+
+	api := testAPI()
+	api.listErr = errors.New("boom")
+	p, err := newProvider(api, testConfig())
+	require.NoError(t, err)
+
+	_, err = p.Poll(context.Background())
+	require.Error(t, err)
+}
+
+func TestCheckAccess(t *testing.T) {
+	t.Parallel()
+
+	api := &fakeAPI{}
+	p, err := newProvider(api, testConfig())
+	require.NoError(t, err)
+
+	require.NoError(t, p.checkAccess(context.Background()))
+	require.Len(t, api.ipRequests, 1)
+	assert.Equal(t, uint32(1), *api.ipRequests[0].PerPage)
+	require.Len(t, api.serverRequests, 1)
+
+	api.listErr = &scw.PermissionsDeniedError{}
+	require.ErrorIs(t, p.checkAccess(context.Background()), api.listErr)
+}
+
 func TestAssignFloatingIP(t *testing.T) {
 	t.Parallel()
 
@@ -231,6 +285,65 @@ func TestAssignFloatingIP(t *testing.T) {
 		assert.Equal(t, scw.ZoneFrPar1, api.updates[0].Zone)
 		assert.Equal(t, "ip-v4", api.updates[0].IP)
 		assert.Equal(t, &instance.NullableStringValue{Value: "srv-1"}, api.updates[0].Server)
+	})
+
+	newTestProvider := func(t *testing.T, api *fakeAPI) *Provider {
+		t.Helper()
+		p, err := newProvider(api, testConfig())
+		require.NoError(t, err)
+		p.retryDelay = time.Millisecond
+		return p
+	}
+
+	t.Run("retries_transient", func(t *testing.T) {
+		t.Parallel()
+
+		api := &fakeAPI{updateErrs: []error{
+			&scw.TransientStateError{},
+			&scw.ResourceLockedError{},
+			&scw.ResponseError{StatusCode: http.StatusConflict},
+		}}
+		p := newTestProvider(t, api)
+
+		require.NoError(t, p.AssignFloatingIP(context.Background(), flip, srv))
+		assert.Len(t, api.updates, 4)
+	})
+
+	t.Run("gives_up", func(t *testing.T) {
+		t.Parallel()
+
+		var errs []error
+		for range assignAttempts + 1 {
+			errs = append(errs, &scw.ResponseError{StatusCode: http.StatusServiceUnavailable})
+		}
+		api := &fakeAPI{updateErrs: errs}
+		p := newTestProvider(t, api)
+
+		require.Error(t, p.AssignFloatingIP(context.Background(), flip, srv))
+		assert.Len(t, api.updates, assignAttempts)
+	})
+
+	t.Run("no_retry_permanent", func(t *testing.T) {
+		t.Parallel()
+
+		api := &fakeAPI{updateErrs: []error{&scw.ResponseError{StatusCode: http.StatusForbidden}}}
+		p := newTestProvider(t, api)
+
+		require.Error(t, p.AssignFloatingIP(context.Background(), flip, srv))
+		assert.Len(t, api.updates, 1)
+	})
+
+	t.Run("context_canceled", func(t *testing.T) {
+		t.Parallel()
+
+		api := &fakeAPI{updateErrs: []error{&scw.TransientStateError{}}}
+		p := newTestProvider(t, api)
+		p.retryDelay = time.Hour
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.ErrorIs(t, p.AssignFloatingIP(ctx, flip, srv), context.Canceled)
+		assert.Len(t, api.updates, 1)
 	})
 
 	t.Run("read_only", func(t *testing.T) {
