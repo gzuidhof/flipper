@@ -9,6 +9,9 @@ const (
 	// ProviderNameHetzner is the name of the Hetzner cloud provider.
 	ProviderNameHetzner ProviderName = "hetzner"
 
+	// ProviderNameScaleway is the name of the Scaleway cloud provider.
+	ProviderNameScaleway ProviderName = "scaleway"
+
 	// ProviderNameMock is the name of the mock cloud provider used for testing.
 	ProviderNameMock ProviderName = "mock"
 )

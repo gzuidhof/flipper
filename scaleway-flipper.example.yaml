@@ -1,0 +1,45 @@
+# Example flipper config for Scaleway, see "Scaleway" in the README.
+version: 1
+
+server:
+  enabled: false
+
+groups:
+  - id: "scaleway_lb"
+    display_name: "Scaleway load balancers"
+    readonly: false
+    provider: "scaleway"
+    poll_interval: 60s
+
+    scaleway:
+      access_key: "SCWXXXXXXXXXXXXXXXXX"
+      secret_key: "00000000-0000-0000-0000-000000000000"
+      project_id: "11111111-1111-1111-1111-111111111111"
+      # Zones of the servers, all in the region of the regional IPs (here fr-par).
+      zones: ["fr-par-1", "fr-par-2"]
+      servers:
+        # Instances must have all of these tags. Add `resource_index=<n>` to pair them with IPs.
+        tags: ["environment=prod", "role=loadbalancer"]
+        exclude_tags: ["flipper_disable"]
+      floating_ips:
+        # Regional IPAM IPs must have all of these tags.
+        # Optional tags: `resource_index=<n>`, `name=<name>`, and `zone=<zone>` for the zone an IP prefers.
+        tags: ["environment=prod", "role=floating-ip"]
+        exclude_tags: ["flipper_disable"]
+
+    checks:
+      - id: "http"
+        display_name: "HTTP health check"
+        type: "http"
+        interval: 2s
+        timeout: 4s
+        fall: 3
+        rise: 2
+        path: "/health"
+        port: 80
+        ip_version: "both"
+
+telemetry:
+  logging:
+    level: "info"
+    format: "json"

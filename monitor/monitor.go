@@ -9,6 +9,7 @@ import (
 	"github.com/gzuidhof/flipper/notification"
 	"github.com/gzuidhof/flipper/provider/hetzner"
 	"github.com/gzuidhof/flipper/provider/mock"
+	"github.com/gzuidhof/flipper/provider/scaleway"
 	"github.com/gzuidhof/flipper/resource"
 	"golang.org/x/sync/errgroup"
 )
@@ -20,6 +21,12 @@ func buildProvider(ctx context.Context, group cfgmodel.GroupConfig) (resource.Pr
 		provider, err := hetzner.NewProvider(ctx, group)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create hetzner provider: %w", err)
+		}
+		return provider, nil
+	case string(resource.ProviderNameScaleway):
+		provider, err := scaleway.NewProvider(ctx, group)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create scaleway provider: %w", err)
 		}
 		return provider, nil
 	case string(resource.ProviderNameMock):

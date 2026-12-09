@@ -18,6 +18,10 @@ type Server struct {
 	// Only set when Provider is ProviderNameHetzner.
 	HetznerID int64
 
+	// ScalewayID is the unique ID of the server in Scaleway.
+	// Only set when Provider is ProviderNameScaleway.
+	ScalewayID string
+
 	// MockID is the unique ID of the server in the mock provider.
 	// Only set when Provider is ProviderNameMock.
 	MockID int64
@@ -26,11 +30,11 @@ type Server struct {
 	ServerName string
 
 	// Location is the datacenter where the server is located.
-	// This is generally `fsn1` or `nbg1`.
+	// For example `fsn1` on Hetzner, or the zone (e.g. `fr-par-1`) on Scaleway.
 	Location string
 
 	// NetworkZone is the network zone where the server is located.
-	// This is generally `eu-central`.
+	// For example `eu-central` on Hetzner, or the region (e.g. `fr-par`) on Scaleway.
 	NetworkZone string
 
 	// ResourceIndex is more or less the number of a server within a deployment
@@ -58,6 +62,8 @@ func (s Server) ID() string {
 	switch s.Provider {
 	case ProviderNameHetzner:
 		return fmt.Sprint(s.HetznerID)
+	case ProviderNameScaleway:
+		return s.ScalewayID
 	case ProviderNameMock:
 		return fmt.Sprint(s.MockID)
 	default:

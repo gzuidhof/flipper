@@ -35,6 +35,12 @@ func (p *Plan) AddAction(action ReassignFloatingIPAction) {
 	p.Actions = append(p.Actions, action)
 }
 
+// familyKey identifies a server and an IP family.
+type familyKey struct {
+	serverID string
+	ipv6     bool
+}
+
 // New takes the current state of the cloud resources and returns a plan for reassigning floating IPs.
 func New(s State) Plan {
 	// First, we find all candidate servers.
@@ -45,6 +51,13 @@ func New(s State) Plan {
 	proposal := map[string]string{}
 	// Server ID to floating IP count
 	assignCount := map[string]int{}
+	// Floating IP count per server and IP family, to spread IPv4 and IPv6 separately.
+	familyCount := map[familyKey]int{}
+	assign := func(flip resource.FloatingIP, serverID string) {
+		proposal[flip.ID()] = serverID
+		assignCount[serverID]++
+		familyCount[familyKey{serverID, flip.IP.Is6()}]++
+	}
 
 	// Locations that contain at least one candidate server.
 	candidatesPerLocation := map[string][]*resource.WithStatus[resource.Server]{}
@@ -71,15 +84,14 @@ func New(s State) Plan {
 		}
 
 		candidates, sameLocationPossible := candidatesPerLocation[flip.Location]
-		if !sameLocationPossible {
+		if !sameLocationPossible || flip.ResourceIndex < 0 {
 			continue
 		}
 
 		// The first choice is the server that is in the same location and shares the index with the floating IP.
 		for _, server := range candidates {
 			if server.Resource.ResourceIndex == flip.ResourceIndex {
-				proposal[flip.ID()] = server.Resource.ID()
-				assignCount[server.Resource.ID()]++
+				assign(flip, server.Resource.ID())
 				break
 			}
 		}
@@ -99,17 +111,18 @@ func New(s State) Plan {
 			candidates = allCandidates
 		}
 
-		// The second choice is the server that has the least floating IPs assigned to it.
-		var minCount int
+		// The second choice is the server with the least floating IPs of the same IP family assigned to it,
+		// then the least floating IPs in total.
+		var minFamily, minCount int
 		var minServerID string
 		for _, server := range candidates {
-			if count := assignCount[server.Resource.ID()]; count < minCount || minServerID == "" {
-				minCount = count
-				minServerID = server.Resource.ID()
+			id := server.Resource.ID()
+			family, count := familyCount[familyKey{id, flip.IP.Is6()}], assignCount[id]
+			if minServerID == "" || family < minFamily || (family == minFamily && count < minCount) {
+				minFamily, minCount, minServerID = family, count, id
 			}
 		}
-		proposal[flip.ID()] = minServerID
-		assignCount[minServerID]++
+		assign(flip, minServerID)
 	}
 
 	// Now we remove any assignments that are already in place.

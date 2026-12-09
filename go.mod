@@ -1,6 +1,6 @@
 module github.com/gzuidhof/flipper
 
-go 1.24.0
+go 1.26.0
 
 require github.com/go-ozzo/ozzo-validation/v4 v4.3.0
 
@@ -8,6 +8,7 @@ require (
 	github.com/Masterminds/sprig/v3 v3.2.3
 	github.com/google/uuid v1.1.1
 	github.com/gzuidhof/ckoanf v1.0.0
+	github.com/scaleway/scaleway-sdk-go v1.40.1
 )
 
 require (
@@ -53,9 +54,9 @@ require (
 	github.com/urfave/cli/v3 v3.0.0-alpha9
 	github.com/xrash/smetrics v0.0.0-20201216005158-039620a65673 // indirect
 	golang.org/x/net v0.49.0 // indirect
-	golang.org/x/sync v0.19.0
+	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.40.0 // indirect
-	golang.org/x/text v0.33.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
