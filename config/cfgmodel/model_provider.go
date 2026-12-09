@@ -52,7 +52,7 @@ type ScalewayProviderConfig struct {
 	// ProjectID is the ID of the project that holds the floating IPs and servers.
 	ProjectID string `koanf:"project_id"`
 
-	// Zones to watch, e.g. "fr-par-1". Flexible IPs can only move between servers in the same zone.
+	// Zones to watch for servers, e.g. "fr-par-1". They must be in one region, the region of the regional IPs.
 	Zones []string `koanf:"zones"`
 
 	FloatingIPs ScalewaySelector `koanf:"floating_ips"`
@@ -65,7 +65,11 @@ func (c ScalewayProviderConfig) Validate() error {
 		validation.Field(&c.AccessKey, validation.Required),
 		validation.Field(&c.SecretKey, validation.Required),
 		validation.Field(&c.ProjectID, validation.Required, validation.By(checkUUID)),
-		validation.Field(&c.Zones, validation.Required, validation.Each(validation.By(checkScalewayZone))),
+		validation.Field(&c.Zones,
+			validation.Required,
+			validation.Each(validation.By(checkScalewayZone)),
+			validation.By(checkScalewayZonesInOneRegion),
+		),
 		validation.Field(&c.FloatingIPs, validation.Required),
 		validation.Field(&c.Servers, validation.Required),
 	)

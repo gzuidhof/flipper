@@ -63,7 +63,7 @@ groups:
     #   access_key: "SCWXXXXXXXXXXXXXXXXX"
     #   secret_key: "..."
     #   project_id: "11111111-1111-1111-1111-111111111111"
-    #   zones: ["fr-par-1"]
+    #   zones: ["fr-par-1", "fr-par-2"] # Zones of the servers, all in the region of the regional IPs.
     #   servers:
     #     tags: ["environment=dev", "role=loadbalancer"] # Resources must have all of these tags.
     #     exclude_tags: ["flipper_disable"] # Resources with any of these tags are ignored.
@@ -200,28 +200,43 @@ By default Flipper waits until it knows the health state of all servers before e
 ## Supported cloud providers
 
 * **Hetzner**: floating IPs and servers, selected with label selectors.
-* **Scaleway**: routed flexible IPs and Instances, selected with tags.
+* **Scaleway**: regional IPAM IPs and Instances, selected with tags.
 
 ### Scaleway
-Floating IPs are Scaleway flexible IPs (routed IPv4 and IPv6), servers are Instances. Both are selected by tags:
-a resource must have all `tags` (exact match) and none of the `exclude_tags`. Flipper lists the project's IPs and
-Instances and matches tags itself. Scaleway tags are plain strings, flipper gives a meaning to these `key=value` tags:
+Floating IPs are Scaleway regional IPs reserved in IPAM (IPv4 or IPv6), servers are Instances. A regional IP can move
+to a server in any zone of its region. Reserve them in IPAM with source "Public regional IPs", or with:
+
+```sh
+scw ipam ip create region=fr-par source.regional=true tags.0=role=floating-ip
+```
+
+> [!WARNING]
+> Scaleway's stable APIs can't attach regional IPs to Instances yet, so flipper moves them with the
+> **alpha** Instance API (`v2alpha1`, `attach-ip` with `move_allowed`). Scaleway may change it without notice.
+> Flipper ignores zonal IPAM IPs and legacy flexible IPs.
+
+IPs and servers are selected by tags: a resource must have all `tags` (exact match) and none of the `exclude_tags`.
+Flipper lists the project's regional IPs and the Instances in `zones` and matches tags itself. Scaleway tags are plain
+strings, flipper gives a meaning to these `key=value` tags:
 
 * `resource_index=<n>`: see [`resource_index`](#resource_index).
-* `name=<name>`: display name for a flexible IP, defaults to its address.
+* `name=<name>`: display name for an IP, defaults to its address.
+* `zone=<zone>`: zone an IP prefers, e.g. `zone=fr-par-1`. Without it, an IP prefers the zone of the server it is
+  attached to.
 
-Both the location and the network zone are the Scaleway zone (e.g. `fr-par-1`), as flexible IPs only move between
-servers in the same zone. You can watch multiple zones in one group with `zones`.
+A server's location is its zone, an IP's location is the zone it prefers. The network zone of both is the region, so
+when no healthy server is left in an IP's preferred zone, flipper moves it to a server in another zone of the region.
+All `zones` must be in one region.
 
-Health checks use the server's own public IPs, not the flexible IPs attached to it. A routed IPv6 is a `/64` prefix
+Health checks use the server's own public IPs, not the regional IPs attached to it. A routed IPv6 is a `/64` prefix
 configured with SLAAC, flipper checks the address derived from the server's MAC address (EUI-64) in that prefix.
 
-Moving an IP does not change the network config of the servers, so every server should have all floating IPs it can
-receive configured on its interface.
+Scaleway provisions an attached regional IP as `manual`: it is routed to the server, but the OS does not configure it.
+Every server should have all regional IPs it can receive configured, e.g. on the loopback interface.
 
-The API key needs to list and update Instance IPs and list Instances in the project, e.g. the `InstancesFullAccess`
-permission set scoped to that project. At startup flipper only checks that it can list them, a missing update
-permission shows up when it first moves an IP.
+The API key needs to list IPAM IPs and to list Instances and attach IPs to them in the project, e.g. the
+`IPAMReadOnly` and `InstancesFullAccess` permission sets scoped to that project. At startup flipper checks that it can
+list IPs and servers, also with the alpha API. A missing permission to attach shows up when it first moves an IP.
 
 
 ## Tips

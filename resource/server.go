@@ -34,7 +34,7 @@ type Server struct {
 	Location string
 
 	// NetworkZone is the network zone where the server is located.
-	// For example `eu-central` on Hetzner, or the zone (e.g. `fr-par-1`) on Scaleway.
+	// For example `eu-central` on Hetzner, or the region (e.g. `fr-par`) on Scaleway.
 	NetworkZone string
 
 	// ResourceIndex is more or less the number of a server within a deployment

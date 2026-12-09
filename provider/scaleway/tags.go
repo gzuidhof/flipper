@@ -10,6 +10,8 @@ import (
 const (
 	tagKeyName          = "name"
 	tagKeyResourceIndex = "resource_index"
+	// tagKeyZone is the zone a regional IP prefers, e.g. `zone=fr-par-1`.
+	tagKeyZone = "zone"
 )
 
 // hasAllTags returns true if tags contains every tag in want.

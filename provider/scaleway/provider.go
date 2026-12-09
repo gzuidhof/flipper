@@ -13,6 +13,8 @@ import (
 	"github.com/gzuidhof/flipper/config/cfgmodel"
 	"github.com/gzuidhof/flipper/resource"
 	"github.com/scaleway/scaleway-sdk-go/api/instance/v1"
+	instancev2 "github.com/scaleway/scaleway-sdk-go/api/instance/v2alpha1"
+	"github.com/scaleway/scaleway-sdk-go/api/ipam/v1"
 	"github.com/scaleway/scaleway-sdk-go/scw"
 	"golang.org/x/sync/errgroup"
 )
@@ -26,19 +28,13 @@ const (
 	defaultRetryDelay = 500 * time.Millisecond
 )
 
-// instanceAPI is the subset of the Scaleway Instance API used by the provider.
-type instanceAPI interface {
-	ListIPs(req *instance.ListIPsRequest, opts ...scw.RequestOption) (*instance.ListIPsResponse, error)
-	ListServers(req *instance.ListServersRequest, opts ...scw.RequestOption) (*instance.ListServersResponse, error)
-	UpdateIP(req *instance.UpdateIPRequest, opts ...scw.RequestOption) (*instance.UpdateIPResponse, error)
-}
-
-// Provider wraps a Scaleway Instance API client.
+// Provider moves regional IPAM IPs between Scaleway Instances.
 type Provider struct {
-	api instanceAPI
+	api scalewayAPI
 
-	cfg   cfgmodel.GroupConfig
-	zones []scw.Zone
+	cfg    cfgmodel.GroupConfig
+	region scw.Region
+	zones  []scw.Zone
 
 	retryDelay time.Duration
 }
@@ -59,7 +55,7 @@ func NewProvider(ctx context.Context, cfg cfgmodel.GroupConfig) (*Provider, erro
 		return nil, fmt.Errorf("failed to create scaleway client: %w", err)
 	}
 
-	p, err := newProvider(instance.NewAPI(client), cfg)
+	p, err := newProvider(newAPIClient(client), cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +67,7 @@ func NewProvider(ctx context.Context, cfg cfgmodel.GroupConfig) (*Provider, erro
 	return p, nil
 }
 
-func newProvider(api instanceAPI, cfg cfgmodel.GroupConfig) (*Provider, error) {
+func newProvider(api scalewayAPI, cfg cfgmodel.GroupConfig) (*Provider, error) {
 	if cfg.Scaleway == nil {
 		return nil, fmt.Errorf("scaleway config is required")
 	}
@@ -79,46 +75,76 @@ func newProvider(api instanceAPI, cfg cfgmodel.GroupConfig) (*Provider, error) {
 		return nil, fmt.Errorf("at least one scaleway zone is required")
 	}
 
+	var region scw.Region
 	zones := make([]scw.Zone, 0, len(cfg.Scaleway.Zones))
 	for _, z := range cfg.Scaleway.Zones {
 		zone, err := scw.ParseZone(z)
 		if err != nil {
 			return nil, fmt.Errorf("invalid scaleway zone %q: %w", z, err)
 		}
+		zoneRegion, err := zone.Region()
+		if err != nil {
+			return nil, fmt.Errorf("unknown region for scaleway zone %q: %w", z, err)
+		}
+		if region != "" && zoneRegion != region {
+			return nil, fmt.Errorf("scaleway zones must be in one region, got %s and %s", region, zoneRegion)
+		}
+		region = zoneRegion
 		zones = append(zones, zone)
 	}
 
-	return &Provider{api: api, cfg: cfg, zones: zones, retryDelay: defaultRetryDelay}, nil
+	return &Provider{api: api, cfg: cfg, region: region, zones: zones, retryDelay: defaultRetryDelay}, nil
 }
 
-// checkAccess lists a single IP and server in every zone, to fail early on an invalid API key or missing permissions.
-// Other errors, e.g. an API outage, are only logged so they don't stop flipper from starting.
+// checkAccess lists a single IP and server, to fail early on an invalid API key, missing permissions, or no access
+// to the Instance v2alpha1 API. Other errors, e.g. an API outage, are only logged so they don't stop flipper from
+// starting.
 func (p *Provider) checkAccess(ctx context.Context) error {
-	perPage := uint32(1)
-	for _, zone := range p.zones {
-		_, err := p.api.ListIPs(&instance.ListIPsRequest{
-			Zone:    zone,
-			Project: &p.cfg.Scaleway.ProjectID,
-			PerPage: &perPage,
-		}, scw.WithContext(ctx))
-		if err == nil {
-			_, err = p.api.ListServers(&instance.ListServersRequest{
-				Zone:    zone,
-				Project: &p.cfg.Scaleway.ProjectID,
-				PerPage: &perPage,
-			}, scw.WithContext(ctx))
-		}
-		if err == nil {
-			continue
-		}
+	projectID := p.cfg.Scaleway.ProjectID
+	pageSize := uint32(1)
 
+	check := func(what string, err error) error {
+		if err == nil {
+			return nil
+		}
 		if isConfigError(err) {
-			return fmt.Errorf("failed to list scaleway resources in %s, check the API key and its permissions: %w", zone, err)
+			return fmt.Errorf("failed to list scaleway %s, check the API key and its permissions: %w", what, err)
 		}
 		slog.WarnContext(ctx, "Could not check Scaleway access, continuing",
-			slog.String("zone", string(zone)),
+			slog.String("check", what),
 			slog.String("error", err.Error()),
 		)
+		return nil
+	}
+
+	_, err := p.api.ListIPs(&ipam.ListIPsRequest{
+		Region:    p.region,
+		ProjectID: &projectID,
+		Regional:  scw.BoolPtr(true),
+		PageSize:  &pageSize,
+	}, scw.WithContext(ctx))
+	if err := check("IPAM IPs in "+string(p.region), err); err != nil {
+		return err
+	}
+
+	for _, zone := range p.zones {
+		_, err := p.api.ListServers(&instance.ListServersRequest{
+			Zone:    zone,
+			Project: &projectID,
+			PerPage: &pageSize,
+		}, scw.WithContext(ctx))
+		if err := check("servers in "+string(zone), err); err != nil {
+			return err
+		}
+
+		_, err = p.api.ListServersV2(&instancev2.ListServersRequest{
+			Zone:      zone,
+			ProjectID: projectID,
+			PageSize:  &pageSize,
+		}, scw.WithContext(ctx))
+		if err := check("servers with the Instance v2alpha1 API in "+string(zone), err); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -130,18 +156,18 @@ func (p *Provider) Name() resource.ProviderName {
 
 // Poll returns the current resources in the provider.
 func (p *Provider) Poll(ctx context.Context) (resource.Group, error) {
-	var ips []*instance.IP
+	var ips []*ipam.IP
 	var srvs []*instance.Server
 
-	errgp, ctx := errgroup.WithContext(ctx)
+	errgp, gctx := errgroup.WithContext(ctx)
 	errgp.Go(func() error {
 		var err error
-		ips, err = p.listIPs(ctx)
+		ips, err = p.listIPs(gctx)
 		return err
 	})
 	errgp.Go(func() error {
 		var err error
-		srvs, err = p.listServers(ctx)
+		srvs, err = p.listServers(gctx)
 		return err
 	})
 	if err := errgp.Wait(); err != nil {
@@ -156,14 +182,19 @@ func (p *Provider) Poll(ctx context.Context) (resource.Group, error) {
 		floatingIPIDs[ip.ID] = true
 	}
 
+	serverZones := make(map[string]scw.Zone, len(srvs))
+	for _, srv := range srvs {
+		serverZones[srv.ID] = srv.Zone
+	}
+
 	floatingIPs := make([]resource.FloatingIP, 0, len(ips))
 	for _, ip := range ips {
 		if hasAnyTag(ip.Tags, sel.FloatingIPs.ExcludeTags) {
 			continue
 		}
-		flip, err := p.floatingIP(ip)
+		flip, err := p.floatingIP(ip, serverZones)
 		if err != nil {
-			// Skip it rather than failing the poll, e.g. an IP that is still being provisioned.
+			// Skip it rather than failing the poll, e.g. an IP that is attached to a Load Balancer.
 			slog.WarnContext(ctx, "Skipping Scaleway IP",
 				slog.String("ip_id", ip.ID),
 				slog.String("error", err.Error()),
@@ -187,22 +218,22 @@ func (p *Provider) Poll(ctx context.Context) (resource.Group, error) {
 	}, nil
 }
 
-// listIPs lists the IPs in the project that have all selector tags.
+// listIPs lists the regional IPAM IPs in the project that have all selector tags.
 // Tags are matched here and not by the API, so we don't depend on how the API matches multiple tags.
-func (p *Provider) listIPs(ctx context.Context) ([]*instance.IP, error) {
-	var result []*instance.IP
-	for _, zone := range p.zones {
-		resp, err := p.api.ListIPs(&instance.ListIPsRequest{
-			Zone:    zone,
-			Project: &p.cfg.Scaleway.ProjectID,
-		}, scw.WithContext(ctx), scw.WithAllPages())
-		if err != nil {
-			return nil, fmt.Errorf("failed to list IPs in %s: %w", zone, err)
-		}
-		for _, ip := range resp.IPs {
-			if ip != nil && hasAllTags(ip.Tags, p.cfg.Scaleway.FloatingIPs.Tags) {
-				result = append(result, ip)
-			}
+func (p *Provider) listIPs(ctx context.Context) ([]*ipam.IP, error) {
+	resp, err := p.api.ListIPs(&ipam.ListIPsRequest{
+		Region:    p.region,
+		ProjectID: &p.cfg.Scaleway.ProjectID,
+		Regional:  scw.BoolPtr(true),
+	}, scw.WithContext(ctx), scw.WithAllPages())
+	if err != nil {
+		return nil, fmt.Errorf("failed to list IPs in %s: %w", p.region, err)
+	}
+
+	var result []*ipam.IP
+	for _, ip := range resp.IPs {
+		if ip != nil && hasAllTags(ip.Tags, p.cfg.Scaleway.FloatingIPs.Tags) {
+			result = append(result, ip)
 		}
 	}
 	return result, nil
@@ -228,14 +259,21 @@ func (p *Provider) listServers(ctx context.Context) ([]*instance.Server, error) 
 	return result, nil
 }
 
-func (p *Provider) floatingIP(ip *instance.IP) (resource.FloatingIP, error) {
-	addr := addrFromIP(ip.Address)
+// floatingIP converts a regional IPAM IP. Its network zone is the region, so it can move to a server in any zone.
+// Its location, which the planner prefers, is the `zone` tag, else the zone of the server it is attached to,
+// else the region.
+func (p *Provider) floatingIP(ip *ipam.IP, serverZones map[string]scw.Zone) (resource.FloatingIP, error) {
+	addr := addrFromIP(ip.Address.IP)
 	if !addr.IsValid() {
-		// Routed IPv6 flexible IPs only have a prefix.
-		addr = addrFromIP(ip.Prefix.IP)
+		return resource.FloatingIP{}, fmt.Errorf("IP has no address")
 	}
-	if !addr.IsValid() {
-		return resource.FloatingIP{}, fmt.Errorf("IP has no address (state %s)", ip.State)
+
+	currentTarget := ""
+	if r := ip.Resource; r != nil && r.ID != "" {
+		if r.Type != ipam.ResourceTypeInstanceServer {
+			return resource.FloatingIP{}, fmt.Errorf("IP is attached to %s %s, not an Instance", r.Type, r.ID)
+		}
+		currentTarget = r.ID
 	}
 
 	name, ok := tagValue(ip.Tags, tagKeyName)
@@ -243,28 +281,30 @@ func (p *Provider) floatingIP(ip *instance.IP) (resource.FloatingIP, error) {
 		name = addr.String()
 	}
 
-	currentTarget := ""
-	if ip.Server != nil {
-		currentTarget = ip.Server.ID
+	location := string(p.region)
+	if zone, ok := tagValue(ip.Tags, tagKeyZone); ok {
+		location = zone
+	} else if zone, ok := serverZones[currentTarget]; ok {
+		location = string(zone)
 	}
 
 	return resource.FloatingIP{
 		Provider:       p.Name(),
 		ScalewayID:     ip.ID,
 		FloatingIPName: name,
-		Location:       string(ip.Zone),
-		NetworkZone:    string(ip.Zone),
+		Location:       location,
+		NetworkZone:    string(p.region),
 		IP:             addr,
 		CurrentTarget:  currentTarget,
 		ResourceIndex:  resourceIndexFromTags(ip.Tags),
-		URL:            fmt.Sprintf("https://console.scaleway.com/instance/ips/%s/%s", ip.Zone, ip.ID),
+		URL:            "https://console.scaleway.com/ipam/",
 	}, nil
 }
 
 func (p *Provider) server(ctx context.Context, srv *instance.Server, floatingIPIDs map[string]bool) resource.Server {
 	var ipv4, ipv6 netip.Addr
 	for _, ip := range srv.PublicIPs {
-		if ip == nil || floatingIPIDs[ip.ID] {
+		if ip == nil || floatingIPIDs[ip.ID] || floatingIPIDs[ip.IpamID] {
 			continue
 		}
 		switch ip.Family {
@@ -294,7 +334,7 @@ func (p *Provider) server(ctx context.Context, srv *instance.Server, floatingIPI
 		ScalewayID:    srv.ID,
 		ServerName:    srv.Name,
 		Location:      string(srv.Zone),
-		NetworkZone:   string(srv.Zone),
+		NetworkZone:   string(p.region),
 		ResourceIndex: resourceIndexFromTags(srv.Tags),
 		PublicIPv4:    ipv4,
 		PublicIPv6:    ipv6,
@@ -302,7 +342,7 @@ func (p *Provider) server(ctx context.Context, srv *instance.Server, floatingIPI
 	}
 }
 
-// AssignFloatingIP targets a floating IP at a server.
+// AssignFloatingIP moves a floating IP to a server in one call, with the Instance v2alpha1 API.
 // Transient API errors, e.g. while the IP or server is still being updated, are retried.
 func (p *Provider) AssignFloatingIP(ctx context.Context, flip resource.FloatingIP, srv resource.Server) error {
 	// We check this elsewhere too, but it won't hurt to check here as well.
@@ -322,15 +362,22 @@ func (p *Provider) AssignFloatingIP(ctx context.Context, flip resource.FloatingI
 		return fmt.Errorf("floating IP in %s can not be assigned to server in %s", flip.NetworkZone, srv.NetworkZone)
 	}
 
-	req := &instance.UpdateIPRequest{
-		Zone:   scw.Zone(flip.NetworkZone),
-		IP:     flip.ScalewayID,
-		Server: &instance.NullableStringValue{Value: srv.ScalewayID},
+	// The server's location is its zone.
+	zone, err := scw.ParseZone(srv.Location)
+	if err != nil {
+		return fmt.Errorf("invalid zone %q for server %s: %w", srv.Location, srv.ScalewayID, err)
+	}
+
+	req := &instancev2.AttachServerIPRequest{
+		Zone:        zone,
+		ServerID:    srv.ScalewayID,
+		IPID:        flip.ScalewayID,
+		MoveAllowed: true,
 	}
 
 	delay := p.retryDelay
 	for attempt := 1; ; attempt++ {
-		_, err := p.api.UpdateIP(req, scw.WithContext(ctx))
+		_, err := p.api.AttachServerIP(req, scw.WithContext(ctx))
 		if err == nil {
 			return nil
 		}

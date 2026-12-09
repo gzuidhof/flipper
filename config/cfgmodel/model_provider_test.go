@@ -44,6 +44,12 @@ func TestScalewayGroupConfigValidate(t *testing.T) {
 		{name: "missing_zones", modify: func(c *GroupConfig) { c.Scaleway.Zones = nil }},
 		{name: "invalid_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"paris"} }},
 		{name: "unknown_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"xx-abc-9"} }},
+		{name: "zones_in_one_region", modify: func(c *GroupConfig) {
+			c.Scaleway.Zones = []string{"fr-par-1", "fr-par-2"}
+		}, valid: true},
+		{name: "zones_in_different_regions", modify: func(c *GroupConfig) {
+			c.Scaleway.Zones = []string{"fr-par-1", "nl-ams-1"}
+		}},
 		{name: "missing_server_tags", modify: func(c *GroupConfig) { c.Scaleway.Servers.Tags = nil }},
 		{name: "empty_floating_ip_tag", modify: func(c *GroupConfig) { c.Scaleway.FloatingIPs.Tags = []string{""} }},
 		{name: "empty_exclude_tag", modify: func(c *GroupConfig) { c.Scaleway.Servers.ExcludeTags = []string{""} }},
