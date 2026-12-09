@@ -10,7 +10,7 @@ import (
 const (
 	tagKeyName          = "name"
 	tagKeyResourceIndex = "resource_index"
-	// tagKeyZone is the zone a regional IP prefers, e.g. `zone=fr-par-1`.
+	// tagKeyZone is the zone a regional IP prefers, e.g. `zone=fr-par-2`.
 	tagKeyZone = "zone"
 )
 

@@ -3,6 +3,7 @@ package plan
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -114,7 +115,7 @@ func TestPlan(t *testing.T) {
 			},
 		},
 		{
-			name:    "other_location",
+			name:    "other_location", // all IPs have index 0, so 1 and 2 share a home, 3 is an extra index 0 IP
 			servers: servers(resource.StatusHealthy, "nbg1", "eu-central", 1, 2),
 			floatingIPs: []resource.FloatingIP{
 				{Provider: resource.ProviderNameMock, MockID: 1, Location: "nbg1", NetworkZone: "eu-central", CurrentTarget: "", FloatingIPName: "floating-ip-1"},
@@ -124,8 +125,8 @@ func TestPlan(t *testing.T) {
 			expectedPlan: Plan{
 				Actions: []ReassignFloatingIPAction{
 					{ServerID: "1", FloatingIPID: "1"},
-					{ServerID: "2", FloatingIPID: "2"},
-					{ServerID: "1", FloatingIPID: "3"},
+					{ServerID: "1", FloatingIPID: "2"},
+					{ServerID: "2", FloatingIPID: "3"},
 				},
 			},
 		},
@@ -156,36 +157,6 @@ func TestPlan(t *testing.T) {
 					{ServerID: "4", FloatingIPID: "2"},
 					{ServerID: "3", FloatingIPID: "3"},
 				},
-			},
-		},
-		{
-			name:    "spread_ip_families", // each server gets one IPv4 and one IPv6
-			servers: servers(resource.StatusHealthy, "nbg1", "eu-central", 1, 2),
-			floatingIPs: []resource.FloatingIP{
-				{Provider: resource.ProviderNameMock, MockID: 1, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: -1, IP: v4},
-				{Provider: resource.ProviderNameMock, MockID: 2, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: -1, IP: v6},
-				{Provider: resource.ProviderNameMock, MockID: 3, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: -1, IP: v4},
-				{Provider: resource.ProviderNameMock, MockID: 4, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: -1, IP: v6},
-			},
-			expectedPlan: Plan{
-				Actions: []ReassignFloatingIPAction{
-					{ServerID: "1", FloatingIPID: "1"},
-					{ServerID: "2", FloatingIPID: "2"},
-					{ServerID: "2", FloatingIPID: "3"},
-					{ServerID: "1", FloatingIPID: "4"},
-				},
-			},
-		},
-		{
-			name:    "resource_index_before_ip_family", // matching indexes win over spreading IP families
-			servers: servers(resource.StatusHealthy, "nbg1", "eu-central", 1, 2),
-			floatingIPs: []resource.FloatingIP{
-				{Provider: resource.ProviderNameMock, MockID: 1, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: 1, IP: v4, CurrentTarget: "1"},
-				{Provider: resource.ProviderNameMock, MockID: 2, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: 1, IP: v4, CurrentTarget: "1"},
-				{Provider: resource.ProviderNameMock, MockID: 3, Location: "nbg1", NetworkZone: "eu-central", ResourceIndex: 2, IP: v6, CurrentTarget: "2"},
-			},
-			expectedPlan: Plan{
-				Actions: []ReassignFloatingIPAction{},
 			},
 		},
 		{
@@ -223,6 +194,151 @@ func TestPlan(t *testing.T) {
 
 			plan := New(state)
 			// The plan ID is random, so we can't compare it.
+			plan.ID = uuid.UUID{}
+			assert.Equal(t, tc.expectedPlan, plan)
+		})
+	}
+}
+
+// flipPair returns a floating IP pair with the given resource index: IPv4 with ID 10+index, IPv6 with ID 20+index.
+// The target is the server ID both point at, or "" if unassigned.
+func flipPair(location, networkZone string, index int, target string) []resource.FloatingIP {
+	flip := func(id int64, ip netip.Addr) resource.FloatingIP {
+		return resource.FloatingIP{
+			Provider: resource.ProviderNameMock, MockID: id, FloatingIPName: fmt.Sprintf("floating-ip-%d", id),
+			Location: location, NetworkZone: networkZone, ResourceIndex: index, IP: ip, CurrentTarget: target,
+		}
+	}
+	return []resource.FloatingIP{flip(int64(10+index), v4), flip(int64(20+index), v6)}
+}
+
+// flipPairs returns pairs 0 to len(targets)-1, pair i pointing at targets[i].
+func flipPairs(location, networkZone string, targets ...string) []resource.FloatingIP {
+	var flips []resource.FloatingIP
+	for i, target := range targets {
+		flips = append(flips, flipPair(location, networkZone, i, target)...)
+	}
+	return flips
+}
+
+// moves returns actions moving both IPs of each pair, given as pair index to server ID.
+func moves(pairs ...[2]int) Plan {
+	actions := []ReassignFloatingIPAction{}
+	for _, family := range []int{10, 20} {
+		for _, p := range pairs {
+			actions = append(actions, ReassignFloatingIPAction{
+				FloatingIPID: fmt.Sprint(family + p[0]), ServerID: fmt.Sprint(p[1]),
+			})
+		}
+	}
+	return Plan{Actions: actions}
+}
+
+func TestPlanPairs(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		servers      []*resource.WithStatus[resource.Server]
+		floatingIPs  []resource.FloatingIP
+		expectedPlan Plan
+	}{
+		{
+			name: "regional", // IP location is the region, servers are in zones
+			servers: slices.Concat(
+				servers(resource.StatusHealthy, "fr-par-1", "fr-par", 0),
+				servers(resource.StatusHealthy, "fr-par-3", "fr-par", 1),
+			),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "", ""),
+			expectedPlan: moves([2]int{0, 0}, [2]int{1, 1}),
+		},
+		{
+			name:        "more_pairs_than_servers",
+			servers:     servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1, 2, 3),
+			floatingIPs: flipPairs("nbg1", "eu-central", "", "", "", "", "", ""),
+			expectedPlan: moves(
+				[2]int{0, 0}, [2]int{1, 1}, [2]int{2, 2}, [2]int{3, 3}, [2]int{4, 0}, [2]int{5, 1},
+			),
+		},
+		{
+			name: "server_down", // only the pairs on server 1 move, to different servers
+			servers: slices.Concat(
+				servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 2, 3),
+				servers(resource.StatusUnhealthy, "nbg1", "eu-central", 1),
+			),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "0", "1", "2", "3", "0", "1"),
+			expectedPlan: moves([2]int{1, 2}, [2]int{5, 3}),
+		},
+		{
+			name:         "server_recovered", // the pairs move back home
+			servers:      servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1, 2, 3),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "0", "2", "2", "3", "0", "3"),
+			expectedPlan: moves([2]int{1, 1}, [2]int{5, 1}),
+		},
+		{
+			name:    "exact_index_match", // one server per pair, indexes start at 1
+			servers: servers(resource.StatusHealthy, "fsn1", "eu-central", 1, 2, 3),
+			floatingIPs: slices.Concat(
+				flipPair("fsn1", "eu-central", 1, ""),
+				flipPair("fsn1", "eu-central", 2, ""),
+				flipPair("fsn1", "eu-central", 3, ""),
+			),
+			expectedPlan: moves([2]int{1, 1}, [2]int{2, 2}, [2]int{3, 3}),
+		},
+		{
+			name:         "in_place",
+			servers:      servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "0", "1", "0"),
+			expectedPlan: moves(),
+		},
+		{
+			name:    "ipv4_only",
+			servers: servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1),
+			floatingIPs: slices.Concat(
+				flipPair("nbg1", "eu-central", 0, "0"),
+				flipPair("nbg1", "eu-central", 1, "")[:1],
+			),
+			expectedPlan: Plan{Actions: []ReassignFloatingIPAction{{FloatingIPID: "11", ServerID: "1"}}},
+		},
+		{
+			name:    "partner_split", // the IPv6 joins its partner
+			servers: servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1),
+			floatingIPs: []resource.FloatingIP{
+				flipPair("nbg1", "eu-central", 0, "0")[0],
+				flipPair("nbg1", "eu-central", 0, "1")[1],
+			},
+			expectedPlan: Plan{Actions: []ReassignFloatingIPAction{{FloatingIPID: "20", ServerID: "0"}}},
+		},
+		{
+			name: "unindexed_server_not_home",
+			servers: slices.Concat(
+				servers(resource.StatusHealthy, "nbg1", "eu-central", 0, 1),
+				unindexed(servers(resource.StatusHealthy, "nbg1", "eu-central", 9)),
+			),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "", "", ""),
+			expectedPlan: moves([2]int{0, 0}, [2]int{1, 1}, [2]int{2, 0}),
+		},
+		{
+			name: "unindexed_server_fallback",
+			servers: slices.Concat(
+				servers(resource.StatusUnhealthy, "nbg1", "eu-central", 0),
+				servers(resource.StatusHealthy, "nbg1", "eu-central", 1),
+				unindexed(servers(resource.StatusHealthy, "nbg1", "eu-central", 9)),
+			),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "0", "1", "0"),
+			expectedPlan: moves([2]int{0, 9}, [2]int{2, 1}),
+		},
+		{
+			name:         "no_healthy_servers", // all servers are candidates
+			servers:      servers(resource.StatusUnhealthy, "nbg1", "eu-central", 0, 1),
+			floatingIPs:  flipPairs("nbg1", "eu-central", "", ""),
+			expectedPlan: moves([2]int{0, 0}, [2]int{1, 1}),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := New(NewState(tc.floatingIPs, tc.servers))
 			plan.ID = uuid.UUID{}
 			assert.Equal(t, tc.expectedPlan, plan)
 		})

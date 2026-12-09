@@ -63,7 +63,7 @@ groups:
     #   access_key: "SCWXXXXXXXXXXXXXXXXX"
     #   secret_key: "..."
     #   project_id: "11111111-1111-1111-1111-111111111111"
-    #   zones: ["fr-par-1", "fr-par-2"] # Zones of the servers, all in the region of the regional IPs.
+    #   zones: ["fr-par-1", "fr-par-2", "fr-par-3"] # Zones of the servers, all in the region of the regional IPs.
     #   servers:
     #     tags: ["environment=dev", "role=loadbalancer"] # Resources must have all of these tags.
     #     exclude_tags: ["flipper_disable"] # Resources with any of these tags are ignored.
@@ -152,12 +152,15 @@ Flipper generates a **deterministic** plan given the state of all the servers.
 *The following rules define its behavior:*
 
 * If all servers are unhealthy, all servers are to be considered healthy. Otherwise only healthy servers are considered.
+* Floating IPs are planned in pairs: an IPv4 and an IPv6 with the same `resource_index` (see below) and location
+  always target the same server.
 * Targeting within a *location* is always preferred.  
-  E.g. a floating IP in Hetzner `fsn1` will be targeted to a load balancer in Hetzner `fsn1` if there is at least one healthy server in that location.
-* If there are multiple possible healthy servers the targeting is distributed evenly:
-  * The `resource_index` label (see below) is first used within the same location to determine the canonical target.
-  * Any floating IPs that are still unassigned afer the `resource_index` matching are assigned round-robin.
-    The servers are ordered by the the amount of floating IPs that already target it, and then by their name.
+  E.g. a floating IP in Hetzner `fsn1` will be targeted to a load balancer in Hetzner `fsn1` if there is at least one
+  server in that location. Otherwise any server in the floating IP's network zone is used.
+* Pair `i` has a home server: the server with `resource_index` `i`, else the `(i % N)`th of the `N` servers with a
+  `resource_index`, healthy or not. A server failing doesn't change the home of other pairs.
+* Pairs whose home server is unhealthy, and floating IPs without a `resource_index`, go to the healthy server with the
+  fewest pairs, ordered by `resource_index` and then name. A pair moves back when its home server is healthy again.
 
 These rules ensure that the amount of re-targets that happen is minimal to get to a even distribution.
 
@@ -221,11 +224,12 @@ strings, flipper gives a meaning to these `key=value` tags:
 
 * `resource_index=<n>`: see [`resource_index`](#resource_index).
 * `name=<name>`: display name for an IP, defaults to its address.
-* `zone=<zone>`: zone an IP prefers, e.g. `zone=fr-par-1`. Without it, an IP prefers the zone of the server it is
-  attached to.
+* `zone=<zone>`: zone an IP prefers, e.g. `zone=fr-par-3`. Without it, an IP has no preferred zone.
 
-A server's location is its zone, an IP's location is the zone it prefers. The network zone of both is the region, so
-when no healthy server is left in an IP's preferred zone, flipper moves it to a server in another zone of the region.
+A server's location is its zone. An IP's location is the zone it prefers, else the region, never the zone of the server
+it is currently attached to. The network zone of both is the region, so when no healthy server is left in an IP's
+preferred zone, or the IP has none, flipper moves it to a server in any zone of the region. Give both IPs of a pair the
+same `zone` tag, or none, so they stay together.
 All `zones` must be in one region.
 
 Health checks use the server's own public IPs, not the regional IPs attached to it. A routed IPv6 is a `/64` prefix

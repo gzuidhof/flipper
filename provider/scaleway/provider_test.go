@@ -127,7 +127,7 @@ func testAPI(t *testing.T) *fakeAPI {
 		ID:      "ip-v6",
 		Address: ipNet(t, "2001:db8:1::/64"),
 		IsIPv6:  true,
-		Tags:    []string{"role=lb-floating-ip", "zone=fr-par-2"},
+		Tags:    []string{"role=lb-floating-ip", "zone=fr-par-3"},
 	}
 	// Unattached and no zone tag, so its location is the region.
 	unattached := &ipam.IP{
@@ -209,7 +209,7 @@ func TestPoll(t *testing.T) {
 			Provider:       resource.ProviderNameScaleway,
 			ScalewayID:     "ip-v4",
 			FloatingIPName: "flip-v4-0",
-			Location:       "fr-par-1",
+			Location:       "fr-par", // the region, not the zone of srv-0
 			NetworkZone:    "fr-par",
 			IP:             netip.MustParseAddr("51.15.0.10"),
 			CurrentTarget:  "srv-0",
@@ -220,7 +220,7 @@ func TestPoll(t *testing.T) {
 			Provider:       resource.ProviderNameScaleway,
 			ScalewayID:     "ip-v6",
 			FloatingIPName: "2001:db8:1::",
-			Location:       "fr-par-2",
+			Location:       "fr-par-3",
 			NetworkZone:    "fr-par",
 			IP:             netip.MustParseAddr("2001:db8:1::"),
 			ResourceIndex:  -1,
@@ -260,12 +260,12 @@ func TestPollMultipleZones(t *testing.T) {
 	api.servers = append(api.servers, &instance.Server{
 		ID:   "srv-par2",
 		Name: "lb-par2",
-		Zone: scw.ZoneFrPar2,
+		Zone: scw.ZoneFrPar3,
 		Tags: []string{"role=lb"},
 	})
 
 	cfg := testConfig()
-	cfg.Scaleway.Zones = []string{"fr-par-1", "fr-par-2"}
+	cfg.Scaleway.Zones = []string{"fr-par-1", "fr-par-3"}
 	p, err := newProvider(api, cfg)
 	require.NoError(t, err)
 
@@ -275,7 +275,7 @@ func TestPollMultipleZones(t *testing.T) {
 	assert.Len(t, api.ipRequests, 1)
 	assert.Len(t, api.serverRequests, 2)
 	require.Len(t, group.Servers, 2)
-	assert.Equal(t, "fr-par-2", group.Servers[1].Location)
+	assert.Equal(t, "fr-par-3", group.Servers[1].Location)
 	assert.Equal(t, "fr-par", group.Servers[1].NetworkZone)
 }
 
@@ -350,7 +350,7 @@ func TestAssignFloatingIP(t *testing.T) {
 
 	flip := resource.FloatingIP{Provider: resource.ProviderNameScaleway, ScalewayID: "ip-v4", NetworkZone: "fr-par"}
 	srv := resource.Server{
-		Provider: resource.ProviderNameScaleway, ScalewayID: "srv-1", Location: "fr-par-2", NetworkZone: "fr-par",
+		Provider: resource.ProviderNameScaleway, ScalewayID: "srv-1", Location: "fr-par-3", NetworkZone: "fr-par",
 	}
 
 	newTestProvider := func(t *testing.T, api *fakeAPI) *Provider {
@@ -369,7 +369,7 @@ func TestAssignFloatingIP(t *testing.T) {
 
 		require.NoError(t, p.AssignFloatingIP(context.Background(), flip, srv))
 		assert.Equal(t, []*instancev2.AttachServerIPRequest{{
-			Zone:        scw.ZoneFrPar2,
+			Zone:        scw.ZoneFrPar3,
 			ServerID:    "srv-1",
 			IPID:        "ip-v4",
 			MoveAllowed: true,

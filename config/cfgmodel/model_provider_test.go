@@ -45,7 +45,7 @@ func TestScalewayGroupConfigValidate(t *testing.T) {
 		{name: "invalid_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"paris"} }},
 		{name: "unknown_zone", modify: func(c *GroupConfig) { c.Scaleway.Zones = []string{"xx-abc-9"} }},
 		{name: "zones_in_one_region", modify: func(c *GroupConfig) {
-			c.Scaleway.Zones = []string{"fr-par-1", "fr-par-2"}
+			c.Scaleway.Zones = []string{"fr-par-2", "fr-par-3"}
 		}, valid: true},
 		{name: "zones_in_different_regions", modify: func(c *GroupConfig) {
 			c.Scaleway.Zones = []string{"fr-par-1", "nl-ams-1"}
