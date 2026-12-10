@@ -389,10 +389,14 @@
 .d-server .d-sub { font-family: inherit; }
 .d-dot { fill: var(--lvl); }
 .d-port { fill: #a1a1aa; }
-/* The new lines take the plan's color, the old ones are faint. */
-.d-edge { fill: none; stroke: var(--lvl); stroke-width: 2; }
-.d-edge.d-from { stroke: #a1a1aa; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.7; }
-.legend-line.legend-before { border-top: 1.5px dashed #a1a1aa; }
+/* The moves take the plan's color, the lines they replace are dashed, the rest is faint. */
+.d-edge { fill: none; }
+.d-moved rect { stroke: var(--lvl); stroke-width: 1.5; }
+.d-edge.d-moved { stroke: var(--lvl); stroke-width: 2; }
+.d-edge.d-before { stroke: #a1a1aa; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.8; }
+.d-edge.d-unchanged { stroke: #d4d4d8; stroke-width: 1.5; }
+.legend-line.legend-unchanged { border-top: 1.5px solid #d4d4d8; }
+.legend-line.legend-before { margin-left: 1em; border-top: 1.5px dashed #a1a1aa; }
 .legend-line.legend-plan { margin-left: 1em; border-top: 2px solid var(--lvl); }
 
 .plan-arrow { width: 22px; height: 10px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

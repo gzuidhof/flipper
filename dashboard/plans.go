@@ -60,6 +60,7 @@ func buildPlans(groups []state.Group) []PlanView {
 				Key: "pending-" + g.ID, GroupID: g.ID, GroupName: g.DisplayName,
 				Status: "pending", Label: "Pending", Level: "warn", Step: 1, Actions: actions(g.PendingActions),
 			}
+			p.Diagram = buildPlanDiagram(p.Actions, g)
 			if g.ReadOnly {
 				p.Status, p.Label = "read-only", "Not applied, read-only"
 			}
@@ -82,14 +83,11 @@ func buildPlans(groups []state.Group) []PlanView {
 			if rec.Duration > 0 {
 				p.Duration = formatLatency(rec.Duration)
 			}
+			p.Diagram = buildPlanDiagram(p.Actions, g)
 			done = append(done, p)
 		}
 	}
 
 	slices.SortStableFunc(done, func(a, b PlanView) int { return cmp.Compare(b.Started.UnixNano(), a.Started.UnixNano()) })
-	plans := slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
-	for i := range plans {
-		plans[i].Diagram = buildPlanDiagram(plans[i].Actions)
-	}
-	return plans
+	return slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
 }

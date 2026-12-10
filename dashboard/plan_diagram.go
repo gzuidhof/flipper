@@ -3,9 +3,11 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
+
+	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
-// Plan diagram layout, in SVG user units. The SVG scales to the width of the plan card.
+// Plan diagram layout, in SVG user units. The SVG is drawn at its natural size, up to the width of the plan card.
 const (
 	diagramWidth   = 560
 	diagramPadding = 8
@@ -16,8 +18,9 @@ const (
 	diagramSubMax  = 28
 )
 
-// PlanDiagram draws a plan: the floating IPs it moves (left), the servers involved (right), a faint line to where
-// each floating IP pointed before and a solid one to where the plan moves it.
+// PlanDiagram draws a plan within its group: all floating IPs (left) and servers (right). Floating IPs the plan
+// moves get a faint line to where they pointed before and a solid one to where the plan moves them, the others a
+// thin line to the server they point at.
 type PlanDiagram struct {
 	Width, Height int
 	FloatingIPs   []DiagramBox
@@ -33,44 +36,80 @@ type DiagramBox struct {
 	// Full is the untruncated name, for the tooltip.
 	Full  string
 	Level string
+	// Moved is true for floating IPs the plan moves.
+	Moved bool
 }
+
+// Kinds of lines in a plan diagram.
+const (
+	edgeUnchanged = "unchanged" // A floating IP the plan doesn't move, to the server it points at.
+	edgeBefore    = "before"    // A moved floating IP, to where it pointed before the plan.
+	edgeMoved     = "moved"     // A moved floating IP, to where the plan moves it.
+)
 
 // DiagramEdge is a line in a plan diagram.
 type DiagramEdge struct {
 	Path string
-	// From is true for the line to where the floating IP pointed before the plan.
-	From bool
+	Kind string
 }
 
-func buildPlanDiagram(actions []PlanActionView) *PlanDiagram {
+// buildPlanDiagram draws the plan's actions in its group g. Floating IPs the plan doesn't move are drawn as they
+// point now: the dashboard doesn't keep the state of the group at the time of older plans.
+func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 	if len(actions) == 0 {
 		return nil
 	}
 	d := &PlanDiagram{Width: diagramWidth}
 
-	// The servers involved, in order of appearance: where floating IPs come from and go to.
 	serverIndex := map[string]int{}
 	addServer := func(id, name, level string) {
-		if id == "" {
-			return
-		}
-		if _, ok := serverIndex[id]; ok {
+		if _, ok := serverIndex[id]; ok || id == "" {
 			return
 		}
 		serverIndex[id] = len(d.Servers)
+		level = cmp.Or(level, "unknown")
 		d.Servers = append(d.Servers, DiagramBox{
-			Label: truncate(name, diagramNameMax), Full: name, Sub: levelLabel(level), Level: cmp.Or(level, "unknown"),
+			Label: truncate(name, diagramNameMax), Full: name, Sub: levelLabel(level), Level: level,
 		})
 	}
+	for _, s := range g.Servers {
+		addServer(s.ID, s.Name, statusLevel(s.Status))
+	}
+	// Servers the plan used that are no longer in the group.
 	for _, a := range actions {
 		addServer(a.FromServerID, a.FromServerName, a.FromLevel)
 		addServer(a.ServerID, a.ServerName, a.ToLevel)
 	}
+
+	moves := map[string]PlanActionView{}
 	for _, a := range actions {
+		moves[a.FloatingIPID] = a
+	}
+	type fip struct {
+		target string // For floating IPs the plan doesn't move.
+		move   *PlanActionView
+	}
+	var fips []fip
+	addFIP := func(id, name, ip, target string) {
+		f := fip{target: target}
+		if a, ok := moves[id]; ok {
+			f.move = &a
+			delete(moves, id)
+		}
+		fips = append(fips, f)
 		d.FloatingIPs = append(d.FloatingIPs, DiagramBox{
-			Label: truncate(a.FloatingIPName, diagramNameMax), Full: a.FloatingIPName + " · " + a.IP,
-			Sub: truncate(a.IP, diagramSubMax), Level: "unknown",
+			Label: truncate(name, diagramNameMax), Full: name + " · " + ip, Sub: truncate(ip, diagramSubMax),
+			Level: "unknown", Moved: f.move != nil,
 		})
+	}
+	for _, f := range g.FloatingIPs {
+		addFIP(f.ID, f.Name, f.IP, f.TargetID)
+	}
+	// Floating IPs the plan moved that are no longer in the group.
+	for _, a := range actions {
+		if _, ok := moves[a.FloatingIPID]; ok {
+			addFIP(a.FloatingIPID, a.FloatingIPName, a.IP, "")
+		}
 	}
 
 	// Columns, the shorter one centered against the taller one.
@@ -90,19 +129,26 @@ func buildPlanDiagram(actions []PlanActionView) *PlanDiagram {
 	place(d.FloatingIPs, diagramPadding, left)
 	place(d.Servers, diagramWidth-diagramPadding-diagramBoxW, right)
 
-	// Lines into a server are spread over its left side.
+	// Lines into a server are spread over its left side, in the order of the floating IPs.
 	type edge struct {
 		from GraphBox
 		to   int
-		old  bool
+		kind string
 	}
 	var edges []edge
-	for i, a := range actions {
-		if j, ok := serverIndex[a.FromServerID]; ok {
-			edges = append(edges, edge{from: d.FloatingIPs[i].GraphBox, to: j, old: true})
+	for i, f := range fips {
+		from := d.FloatingIPs[i].GraphBox
+		if f.move == nil {
+			if j, ok := serverIndex[f.target]; ok {
+				edges = append(edges, edge{from: from, to: j, kind: edgeUnchanged})
+			}
+			continue
 		}
-		if j, ok := serverIndex[a.ServerID]; ok {
-			edges = append(edges, edge{from: d.FloatingIPs[i].GraphBox, to: j})
+		if j, ok := serverIndex[f.move.FromServerID]; ok {
+			edges = append(edges, edge{from: from, to: j, kind: edgeBefore})
+		}
+		if j, ok := serverIndex[f.move.ServerID]; ok {
+			edges = append(edges, edge{from: from, to: j, kind: edgeMoved})
 		}
 	}
 	incoming := make([]int, len(d.Servers))
@@ -110,28 +156,22 @@ func buildPlanDiagram(actions []PlanActionView) *PlanDiagram {
 		incoming[e.to]++
 	}
 	seen := make([]int, len(d.Servers))
+	byKind := map[string][]DiagramEdge{}
 	for _, e := range edges {
 		to := d.Servers[e.to].GraphBox
 		seen[e.to]++
 		x1, y1 := e.from.X+e.from.W, e.from.midY()
 		x2, y2 := to.X, to.Y+seen[e.to]*to.H/(incoming[e.to]+1)
 		dx := (x2 - x1) / 2
-		d.Edges = append(d.Edges, DiagramEdge{
+		byKind[e.kind] = append(byKind[e.kind], DiagramEdge{
 			Path: fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, x1+dx, y1, x2-dx, y2, x2, y2),
-			From: e.old,
+			Kind: e.kind,
 		})
 	}
-	// The lines a plan draws go on top of the ones it replaces.
-	old := make([]DiagramEdge, 0, len(d.Edges))
-	var current []DiagramEdge
-	for _, e := range d.Edges {
-		if e.From {
-			old = append(old, e)
-		} else {
-			current = append(current, e)
-		}
+	// The lines the plan draws go on top.
+	for _, kind := range []string{edgeUnchanged, edgeBefore, edgeMoved} {
+		d.Edges = append(d.Edges, byKind[kind]...)
 	}
-	d.Edges = append(old, current...)
 	return d
 }
 

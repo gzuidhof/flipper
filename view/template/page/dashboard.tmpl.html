@@ -144,9 +144,9 @@
 {{/* "plan_diagram" draws a plan: floating IPs on the left, the servers involved on the right. */}}
 {{ define "plan_diagram" }}
 <svg class="plan-svg" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Diagram of the plan">
-    {{ range .Edges }}<path class="d-edge{{ if .From }} d-from{{ end }}" d="{{ .Path }}"></path>{{ end }}
+    {{ range .Edges }}<path class="d-edge d-{{ .Kind }}" d="{{ .Path }}"></path>{{ end }}
     {{ range .FloatingIPs }}
-    <g class="d-box" transform="translate({{ .X }} {{ .Y }})">
+    <g class="d-box{{ if .Moved }} d-moved{{ end }}" transform="translate({{ .X }} {{ .Y }})">
         <title>{{ .Full }}</title>
         <rect width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <text class="d-title" x="10" y="16">{{ .Label }}</text>
@@ -165,6 +165,7 @@
     {{ end }}
 </svg>
 <p class="graph-legend muted">
+    <span class="legend-line legend-unchanged"></span> not moved
     <span class="legend-line legend-before"></span> pointed at before
     <span class="legend-line legend-plan"></span> moved to by the plan
 </p>

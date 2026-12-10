@@ -264,25 +264,36 @@ func TestBuildPlans(t *testing.T) {
 
 func TestBuildPlanDiagram(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, buildPlanDiagram(nil))
+	g := state.Group{
+		Servers: []state.Server{{ID: "1", Name: "s1", Status: "unhealthy"}, {ID: "2", Name: "s2", Status: "healthy"},
+			{ID: "3", Name: "s3", Status: "healthy"}},
+		FloatingIPs: []state.FloatingIP{{ID: "a", Name: "a", TargetID: "2"}, {ID: "b", Name: "b", TargetID: "2"},
+			{ID: "c", Name: "c", TargetID: "3"}},
+	}
+	assert.Nil(t, buildPlanDiagram(nil, g))
 
 	d := buildPlanDiagram([]PlanActionView{
-		{Action: state.Action{FloatingIPName: "a", FromServerID: "1", FromServerName: "s1", ServerID: "2", ServerName: "s2"},
-			FromLevel: "error", ToLevel: "ok"},
-		{Action: state.Action{FloatingIPName: "b", FromServerID: "1", FromServerName: "s1", ServerID: "3", ServerName: "s3"}},
-		{Action: state.Action{FloatingIPName: "c", ServerID: "2", ServerName: "s2"}}, // Was unassigned.
-	})
+		{Action: state.Action{FloatingIPID: "a", FloatingIPName: "a", FromServerID: "1", FromServerName: "s1",
+			ServerID: "2", ServerName: "s2"}},
+		// A floating IP that is no longer in the group, and was unassigned.
+		{Action: state.Action{FloatingIPID: "gone", FloatingIPName: "gone", ServerID: "2", ServerName: "s2"}},
+	}, g)
 	require.NotNil(t, d)
-	assert.Len(t, d.FloatingIPs, 3)
-	require.Len(t, d.Servers, 3) // s1, s2 and s3, each once.
+
+	// All the group's resources, and the floating IP that is gone.
+	require.Len(t, d.FloatingIPs, 4)
+	assert.Len(t, d.Servers, 3)
 	assert.Equal(t, "error", d.Servers[0].Level)
-	assert.Equal(t, "unknown", d.Servers[2].Level)
-	// Two lines from where the floating IPs were (c was unassigned), three to where they go, the old ones first.
-	require.Len(t, d.Edges, 5)
-	assert.True(t, d.Edges[0].From)
-	assert.True(t, d.Edges[1].From)
-	assert.False(t, d.Edges[2].From)
-	// Both columns fit in the diagram.
+	assert.True(t, d.FloatingIPs[0].Moved)
+	assert.False(t, d.FloatingIPs[1].Moved)
+	assert.True(t, d.FloatingIPs[3].Moved)
+
+	kinds := make([]string, 0, len(d.Edges))
+	for _, e := range d.Edges {
+		kinds = append(kinds, e.Kind)
+	}
+	// b and c don't move; a moves from s1 to s2; gone was unassigned and moves to s2. The moves go on top.
+	assert.Equal(t, []string{edgeUnchanged, edgeUnchanged, edgeBefore, edgeMoved, edgeMoved}, kinds)
 	for _, b := range append(d.FloatingIPs, d.Servers...) {
 		assert.GreaterOrEqual(t, b.Y, 0)
 		assert.LessOrEqual(t, b.Y+b.H, d.Height)
