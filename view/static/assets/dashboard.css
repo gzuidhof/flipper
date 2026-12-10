@@ -451,3 +451,42 @@ body.panel-open { overflow: hidden; }
 
 /* A very light fill under the latency lines */
 .g-chart-area, .mini-area { stroke: none; opacity: 0.07; }
+
+/* Copy buttons next to IDs and IPs */
+.copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5em;
+    height: 1.5em;
+    margin-left: 0.15em;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    vertical-align: middle;
+    opacity: 0.55;
+    cursor: pointer;
+}
+.copy svg { width: 0.95em; height: 0.95em; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.copy:hover, .copy:focus-visible { opacity: 1; color: #000; background: #f4f4f5; }
+.copy:focus-visible { outline: 2px solid #000; outline-offset: 0; }
+.copy.copied { opacity: 1; color: var(--ok); background: var(--ok-bg); }
+.copy.copy-failed { opacity: 1; color: var(--error); background: var(--error-bg); }
+.copy-note {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 4px));
+    padding: 0.1em 0.5em;
+    border-radius: 4px;
+    background: #18181b;
+    color: #fff;
+    font-size: 0.72rem;
+    white-space: nowrap;
+    animation: copy-note 1300ms ease-out forwards;
+}
+.copy-note-failed { background: var(--error); }
+@keyframes copy-note {
+    0%, 75% { opacity: 1; }
+    100% { opacity: 0; }
+}
