@@ -103,7 +103,13 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 			if g.ID != groupID {
 				continue
 			}
-			data, ok := buildServerDetail(g, serverID, time.Now())
+			rng := chartRanges[0]
+			for _, cr := range chartRanges {
+				if cr.Name == r.URL.Query().Get("range") {
+					rng = cr
+				}
+			}
+			data, ok := buildServerDetail(g, serverID, d.history(r.Context()), rng, time.Now())
 			if !ok {
 				break
 			}
@@ -127,7 +133,7 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, fmt.Errorf("failed to load events: %w", err)
 	}
-	return buildPage(buildinfo.Version(), groups, events), nil
+	return buildPage(buildinfo.Version(), groups, events, d.history(ctx), time.Now()), nil
 }
 
 // stream sends server-sent events: an "update" with the rendered dashboard on connect and after changes, and a
@@ -237,5 +243,16 @@ func newCheckMessage(e state.CheckEvent) checkMessage {
 	return checkMessage{
 		Key: checkKey(e.GroupID, e.ServerID, e.CheckID), At: e.At, OK: e.OK,
 		Latency: formatLatency(e.Duration), Error: e.Error,
+	}
+}
+
+// history returns a function that loads check history from the store, logging errors.
+func (d *Dashboard) history(ctx context.Context) historyFunc {
+	return func(key state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
+		buckets, err := d.store.CheckHistory(ctx, key, since, size)
+		if err != nil {
+			d.logger.ErrorContext(ctx, "Dashboard failed to load check history.", slog.String("error", err.Error()))
+		}
+		return buckets
 	}
 }

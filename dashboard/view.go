@@ -61,6 +61,8 @@ type GroupView struct {
 	Outside []FloatingIPView
 	// Graph is the group drawn as a graph, only set for the page.
 	Graph Graph
+	// window is the period of time the group's charts show.
+	window chartWindow
 }
 
 // ServerView is a server prepared for display, with the floating IPs that point at it.
@@ -98,6 +100,8 @@ type CheckView struct {
 	Color   string
 	Streak  Streak
 	Samples []SampleView
+	// Buckets are the check's history in the window of the charts.
+	Buckets []state.Bucket
 }
 
 // Streak is a check's current run of passes or failures, and how close it is to changing state.
@@ -119,7 +123,7 @@ type SampleView struct {
 // checkColors tell the checks of a server apart.
 var checkColors = []string{"#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ca8a04"} //nolint:gochecknoglobals // Constant.
 
-func buildCheckView(groupID string, s state.Server, i int, c state.Check) CheckView {
+func buildCheckView(groupID string, s state.Server, i int, c state.Check, hist historyFunc, w chartWindow) CheckView {
 	cv := CheckView{
 		Check:   c,
 		Latency: formatLatency(c.LastDuration),
@@ -132,6 +136,9 @@ func buildCheckView(groupID string, s state.Server, i int, c state.Check) CheckV
 	}
 	for _, sample := range c.History {
 		cv.Samples = append(cv.Samples, SampleView{Sample: sample, Streak: sampleStreak(c, sample)})
+	}
+	if hist != nil {
+		cv.Buckets = hist(state.CheckKey{GroupID: groupID, ServerID: s.ID, CheckID: c.ID}, w.Since, w.Size)
 	}
 	return cv
 }
@@ -172,7 +179,7 @@ func (s SampleView) Latency() string {
 	return formatLatency(s.Duration)
 }
 
-func buildPage(version string, groups []state.Group, events []state.Event) PageData {
+func buildPage(version string, groups []state.Group, events []state.Event, hist historyFunc, now time.Time) PageData {
 	page := PageData{
 		Version: version,
 		Overall: Badge{Level: "ok", Text: "All systems healthy"},
@@ -184,7 +191,7 @@ func buildPage(version string, groups []state.Group, events []state.Event) PageD
 		return cmp.Or(cmp.Compare(a.DisplayName, b.DisplayName), cmp.Compare(a.ID, b.ID))
 	})
 	for _, g := range groups {
-		gv := buildGroupView(g)
+		gv := buildGroupView(g, hist, newChartWindow(now, smallChartSpan, smallChartSize))
 		gv.Graph = buildGraph(gv)
 		page.Groups = append(page.Groups, gv)
 
@@ -221,8 +228,9 @@ func buildPage(version string, groups []state.Group, events []state.Event) PageD
 	return page
 }
 
-func buildGroupView(g state.Group) GroupView {
-	gv := GroupView{Group: g, Status: groupStatus(g)}
+// buildGroupView prepares a group for display, with the check history in the window w for its charts.
+func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
+	gv := GroupView{Group: g, Status: groupStatus(g), window: w}
 
 	movingTo := map[string]string{}
 	for _, a := range g.PendingActions {
@@ -252,9 +260,9 @@ func buildGroupView(g state.Group) GroupView {
 	for _, s := range g.Servers {
 		sv := ServerView{Server: s, Level: statusLevel(s.Status), GroupID: g.ID, FloatingIPs: byServer[s.ID]}
 		for i, c := range s.Checks {
-			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c))
+			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c, hist, w))
 		}
-		sv.Mini = buildChart(sv.Checks, miniChartArea, time.Time{})
+		sv.Mini = buildChart(sv.Checks, miniChartArea, w)
 		gv.Servers = append(gv.Servers, sv)
 	}
 	return gv

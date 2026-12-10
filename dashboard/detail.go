@@ -9,6 +9,9 @@ import (
 
 // ServerDetail is everything the detail panel of a server shows.
 type ServerDetail struct {
+	// Range is the name of the period the chart shows, Ranges are the names of all of them.
+	Range     string
+	Ranges    []string
 	GroupID   string
 	GroupName string
 	ReadOnly  bool
@@ -36,9 +39,13 @@ type ResultRow struct {
 	Color string
 }
 
-// buildServerDetail returns the details of a server in a group, and false if the server is not in the group.
-func buildServerDetail(g state.Group, serverID string, now time.Time) (ServerDetail, bool) {
-	gv := buildGroupView(g)
+// buildServerDetail returns the details of a server in a group, with its chart over the range, and false if the
+// server is not in the group.
+func buildServerDetail(
+	g state.Group, serverID string, hist historyFunc, rng chartRange, now time.Time,
+) (ServerDetail, bool) {
+	w := newChartWindow(now, rng.Span, rng.Size)
+	gv := buildGroupView(g, hist, w)
 	idx := slices.IndexFunc(gv.Servers, func(s ServerView) bool { return s.ID == serverID })
 	if idx < 0 {
 		return ServerDetail{}, false
@@ -46,11 +53,15 @@ func buildServerDetail(g state.Group, serverID string, now time.Time) (ServerDet
 	sv := gv.Servers[idx]
 
 	d := ServerDetail{
+		Range:     rng.Name,
 		GroupID:   g.ID,
 		GroupName: g.DisplayName,
 		ReadOnly:  g.ReadOnly,
 		Server:    sv,
-		Chart:     buildChart(sv.Checks, largeChartArea, now),
+		Chart:     buildChart(sv.Checks, largeChartArea, w),
+	}
+	for _, r := range chartRanges {
+		d.Ranges = append(d.Ranges, r.Name)
 	}
 	for _, c := range sv.Checks {
 		d.Checks = append(d.Checks, CheckDetail{CheckView: c, Config: g.CheckConfig(c.ConfigID)})

@@ -312,6 +312,8 @@
 .g-chart-fail:hover { filter: brightness(0.8); }
 
 .large-chart { display: block; width: 100%; height: auto; }
+.detail-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 1.5em 0 0.5em; }
+.detail .detail-chart-head h3 { margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.35em; }
 .swatch { flex: none; width: 14px; height: 6px; }

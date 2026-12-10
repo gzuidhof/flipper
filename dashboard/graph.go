@@ -168,7 +168,7 @@ func buildGraph(gv GroupView) Graph {
 			})
 		}
 		height := headHeight + len(s.Checks)*checkRowHeight
-		if chart := buildNodeChart(s.Checks, height+6); chart != nil {
+		if chart := buildNodeChart(s.Checks, height+6, gv.window); chart != nil {
 			node.Chart = chart
 			height = chart.Y + chart.H + 6
 		}

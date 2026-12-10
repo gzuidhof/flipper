@@ -35,6 +35,9 @@
 {{/* "iso" formats a time for a datetime attribute, which the script shows in the viewer's time zone. */}}
 {{ define "iso" }}{{ .UTC.Format "2006-01-02T15:04:05.000Z07:00" }}{{ end }}
 
+{{/* "btip" renders the attributes of a bucket of check results (a ChartPoint) that its tooltip shows. */}}
+{{ define "btip" }}data-tip data-kind="bucket" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-count="{{ .Count }}" data-failures="{{ .Failures }}" data-avg="{{ .AvgLabel }}" data-max="{{ .MaxLatency }}"{{ end }}
+
 {{/* "tip" renders the attributes of a past check result (a SampleView) that its tooltip shows. */}}
 {{ define "tip" }}data-tip data-at="{{ template "iso" .At }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"{{ end }}
 
@@ -290,7 +293,7 @@
     <div class="server-foot">
     <button type="button" class="mini-chart" data-open-server data-group="{{ $.GroupID }}" data-server="{{ $.ID }}"
         aria-label="Show details and latency of {{ $.Name }}">
-        <span class="mini-chart-head"><span>Latency · {{ .MaxLabel }} top · last {{ .SpanLabel }}</span><span class="mini-chart-more">Details →</span></span>
+        <span class="mini-chart-head"><span>Latency, last {{ .SpanLabel }} · {{ .MaxLabel }} top</span><span class="mini-chart-more">Details →</span></span>
         <svg class="mini-svg" aria-hidden="true">
             {{/* The lines are stretched to the width of the card. */}}
             <svg viewBox="0 0 300 34" preserveAspectRatio="none" width="100%" height="100%">
@@ -301,7 +304,7 @@
                 {{ end }}
             </svg>
             {{/* Failures are diamonds, placed by percentage so the stretching doesn't distort them. */}}
-            {{ range .Series }}{{ range .Samples }}{{ if not .OK }}<svg class="mini-fail" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
+            {{ range .Series }}{{ range .Points }}{{ if .Failures }}<svg class="mini-fail" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
         </svg>
     </button>
     </div>
@@ -365,7 +368,7 @@
         {{ with .Chart }}
         <g class="g-chart">
             <text class="g-chart-label" x="{{ .X }}" y="{{ .LabelY }}">Latency</text>
-            <text class="g-chart-label" x="{{ add .X .W }}" y="{{ .LabelY }}" text-anchor="end">{{ .MaxLabel }} top · last {{ .SpanLabel }}</text>
+            <text class="g-chart-label" x="{{ add .X .W }}" y="{{ .LabelY }}" text-anchor="end">last {{ .SpanLabel }} · {{ .MaxLabel }} top</text>
             <line class="g-chart-grid" x1="{{ .X }}" y1="{{ .Y }}" x2="{{ add .X .W }}" y2="{{ .Y }}"></line>
             <line class="g-chart-axis" x1="{{ .X }}" y1="{{ add .Y .H }}" x2="{{ add .X .W }}" y2="{{ add .Y .H }}"></line>
             {{ range .Series }}
@@ -373,7 +376,7 @@
                 {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
                 {{ $color := .Color }}
-                {{ range .Samples }}{{ if .OK }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="1.8" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ else }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .CY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "tip" . }}></path>{{ end }}{{ end }}
+                {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="1.8" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
             </g>
             {{ end }}
         </g>
@@ -425,7 +428,13 @@
         <ul>{{ range .Outgoing }}<li class="mono">{{ .String }}</li>{{ end }}</ul></div>
     {{ end }}
 
-    <h3>Latency</h3>
+    <div class="detail-chart-head">
+        <h3>Latency</h3>
+        <div class="tabs" role="tablist" aria-label="Period">
+            {{ $current := .Range }}
+            {{ range .Ranges }}<button type="button" role="tab" data-chart-range="{{ . }}" aria-selected="{{ eq . $current }}">{{ . }}</button>{{ end }}
+        </div>
+    </div>
     {{ with .Chart }}
     {{ $c := . }}
     <svg class="large-chart" viewBox="0 0 560 206" role="img" aria-label="Latency of the health checks over the last {{ .SpanLabel }}">
@@ -441,16 +450,16 @@
             {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
             {{ $color := .Color }}
-            {{ range .Samples }}{{ if .OK }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="3" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ else }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .CY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "tip" . }}></path>{{ end }}{{ end }}
+            {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="3" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
         </g>
         {{ end }}
     </svg>
     <p class="legend">
         {{ range .Series }}<span>{{ template "swatch" .Color }} {{ .Label }}</span>{{ end }}
-        <span class="muted">Failures are marked in red along the top.</span>
+        <span class="muted">Average latency per {{ if eq $.Range "1h" }}minute{{ else if eq $.Range "6h" }}5 minutes{{ else }}15 minutes{{ end }}, failures as red diamonds along the top.</span>
     </p>
     {{ else }}
-    <p class="muted">No results yet.</p>
+    <p class="muted">No results in the last {{ .Range }}.</p>
     {{ end }}
 
     <h3>Checks</h3>

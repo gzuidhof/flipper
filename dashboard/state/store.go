@@ -4,9 +4,11 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 )
 
-// Store keeps the dashboard state: the latest snapshot of every group and a log of events.
+// Store keeps the dashboard state: the latest snapshot of every group, a log of events and the history of the
+// health checks.
 //
 // The dashboard only talks to the state through this interface, so it can be swapped for a persistent
 // implementation (e.g. SQLite) without touching the rest of the package. Implementations must be safe for
@@ -22,9 +24,17 @@ type Store interface {
 	AppendEvent(ctx context.Context, e Event) error
 	// Events returns up to limit of the most recent events, newest first.
 	Events(ctx context.Context, limit int) ([]Event, error)
+
+	// AddCheckResult adds a check result to the history of a check. Results of a check arrive in order. The
+	// history is kept in buckets of BucketSize, for HistoryRetention.
+	AddCheckResult(ctx context.Context, key CheckKey, at time.Time, ok bool, d time.Duration) error
+	// CheckHistory returns the history of a check from since, merged into buckets of size (a multiple of
+	// BucketSize), oldest first. Buckets without results are left out.
+	CheckHistory(ctx context.Context, key CheckKey, since time.Time, size time.Duration) ([]Bucket, error)
 }
 
-// MemoryStore is a Store that keeps everything in memory. It keeps a bounded number of events.
+// MemoryStore is a Store that keeps everything in memory. It keeps a bounded number of events, and check history
+// for HistoryRetention.
 type MemoryStore struct {
 	mu sync.RWMutex
 
@@ -34,6 +44,11 @@ type MemoryStore struct {
 	maxEvents int
 	events    []Event // oldest first
 	seq       uint64
+
+	// The check history has its own lock: it is written on every check result.
+	historyMu sync.RWMutex
+	history   map[CheckKey][]Bucket // oldest first
+	lastSweep time.Time
 }
 
 var _ Store = (*MemoryStore)(nil)
@@ -50,6 +65,7 @@ func NewMemoryStore(maxEvents int) *MemoryStore {
 	return &MemoryStore{
 		groups:    make(map[string]Group),
 		maxEvents: maxEvents,
+		history:   make(map[CheckKey][]Bucket),
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
 // Chart layout inside a graph server node, in SVG user units.
@@ -23,19 +25,50 @@ var (
 	largeChartArea = chartArea{X: 48, Y: 10, W: 480, H: 170}
 )
 
-// Sizes of the SVG viewBox of the mini and large charts.
-const (
-	miniChartViewW, miniChartViewH   = 300, 34
-	largeChartViewW, largeChartViewH = 560, 206
-	largeChartXTicks                 = 4
-)
+// largeChartXTicks is the number of intervals between the time labels of the large chart.
+const largeChartXTicks = 4
 
 // chartArea is where a chart is plotted, in the coordinates of the SVG it is drawn in.
 type chartArea struct {
 	X, Y, W, H int
 }
 
-// Chart is a latency chart of a server's checks over the time their history covers.
+// historyFunc returns the history of a check from since, in buckets of size.
+type historyFunc func(key state.CheckKey, since time.Time, size time.Duration) []state.Bucket
+
+// chartWindow is the period of time a chart shows, ending now, and the size of its buckets.
+type chartWindow struct {
+	Since, Until time.Time
+	Size         time.Duration
+}
+
+// The window of the small charts: the last hour, by the minute. The detail panel can show more.
+const (
+	smallChartSpan = time.Hour
+	smallChartSize = state.BucketSize
+)
+
+// chartRange is a period the detail panel can show, with the size of its buckets.
+type chartRange struct {
+	Name string
+	Span time.Duration
+	Size time.Duration
+}
+
+// chartRanges are the ranges the detail panel can show, the first is the default.
+//
+//nolint:gochecknoglobals // Constant.
+var chartRanges = []chartRange{
+	{"1h", time.Hour, time.Minute},
+	{"6h", 6 * time.Hour, 5 * time.Minute},
+	{"24h", 24 * time.Hour, 15 * time.Minute},
+}
+
+func newChartWindow(now time.Time, span, size time.Duration) chartWindow {
+	return chartWindow{Since: now.Add(-span), Until: now, Size: size}
+}
+
+// Chart is a latency chart of a server's checks over a window of time.
 type Chart struct {
 	// X, Y, W and H are the plot area.
 	X, Y, W, H int
@@ -43,8 +76,7 @@ type Chart struct {
 	LabelY    int
 	MaxLabel  string
 	SpanLabel string
-	// YTicks and XTicks are axis labels, used by the large chart. XTicks are only set when the chart has a time
-	// to be relative to.
+	// YTicks and XTicks are axis labels, used by the large chart.
 	YTicks []ChartTick
 	XTicks []ChartTick
 	Series []ChartSeries
@@ -61,52 +93,59 @@ type ChartSeries struct {
 	Color   string
 	TipName string
 	Label   string
-	// Line is a smooth SVG path through the passed results; failures don't have a meaningful latency.
-	// Area is the same line closed along the bottom of the chart, for a light fill under it.
-	Line    string
-	Area    string
-	Samples []ChartPoint
+	// Line is a smooth SVG path through the average latency of the passed results; failures don't have a
+	// meaningful latency. Area is the same line closed along the bottom of the chart, for a light fill under it.
+	Line   string
+	Area   string
+	Points []ChartPoint
 }
 
-// ChartPoint is a result in the chart. Failures are drawn at the top.
+// ChartPoint is a bucket of results in a chart: a point on the line if any passed, a diamond at the top if any
+// failed.
 type ChartPoint struct {
-	SampleView
-	CX, CY float64
+	state.Bucket
+	// End is the end of the bucket's period.
+	End        time.Time
+	AvgLabel   string
+	MaxLatency string
+	CX         float64
+	LineY      float64
+	FailY      float64
 }
 
-// buildChart returns the latency chart for the checks, plotted in the area. Times on the x axis are labeled
-// relative to now, unless now is zero. It returns nil if there are no results yet.
-func buildChart(checks []CheckView, area chartArea, now time.Time) *Chart {
-	var first, last time.Time
+// buildChart returns the latency chart of the checks over the window, plotted in the area. If the history doesn't
+// go back as far as the window, the chart starts where the history does. It returns nil if the checks have no
+// results in the window.
+func buildChart(checks []CheckView, area chartArea, w chartWindow) *Chart {
 	var maxLatency time.Duration
+	var first time.Time
 	for _, c := range checks {
-		for _, s := range c.Samples {
-			if first.IsZero() || s.At.Before(first) {
-				first = s.At
+		for _, b := range c.Buckets {
+			if first.IsZero() || b.Start.Before(first) {
+				first = b.Start
 			}
-			if s.At.After(last) {
-				last = s.At
-			}
-			if s.OK {
-				maxLatency = max(maxLatency, s.Duration)
-			}
+			maxLatency = max(maxLatency, b.Avg())
 		}
 	}
 	if first.IsZero() {
 		return nil
 	}
+	if first.After(w.Since) {
+		w.Since = first
+	}
+	if w.Until.Sub(w.Since) < time.Minute {
+		w.Since = w.Until.Add(-time.Minute)
+	}
 
 	chart := &Chart{X: area.X, Y: area.Y, W: area.W, H: area.H}
 	yMax := niceCeil(max(maxLatency, time.Millisecond))
-	span := last.Sub(first)
+	span := w.Until.Sub(w.Since)
 	chart.MaxLabel = formatLatency(yMax)
 	chart.SpanLabel = formatSpan(span)
 
 	x := func(t time.Time) float64 {
-		if span <= 0 {
-			return float64(chart.X + chart.W)
-		}
-		return float64(chart.X) + float64(chart.W)*float64(t.Sub(first))/float64(span)
+		f := min(1, max(0, float64(t.Sub(w.Since))/float64(span)))
+		return float64(chart.X) + float64(chart.W)*f
 	}
 	y := func(d time.Duration) float64 {
 		return float64(chart.Y+chart.H) - float64(chart.H)*min(1, float64(d)/float64(yMax))
@@ -117,31 +156,33 @@ func buildChart(checks []CheckView, area chartArea, now time.Time) *Chart {
 		{Pos: y(yMax / 2), Label: formatLatency(yMax / 2)},
 		{Pos: y(yMax), Label: formatLatency(yMax)},
 	}
-	if !now.IsZero() {
-		ticks := largeChartXTicks
-		if span <= 0 {
-			ticks = 0
+	for i := range largeChartXTicks + 1 {
+		t := w.Since.Add(span * time.Duration(i) / largeChartXTicks)
+		label := "now"
+		if ago := w.Until.Sub(t); ago >= time.Second {
+			label = formatSpan(ago) + " ago"
 		}
-		for i := range ticks + 1 {
-			t := first.Add(span * time.Duration(i) / time.Duration(max(1, ticks)))
-			label := "now"
-			if ago := now.Sub(t); ago >= time.Second {
-				label = formatSpan(ago) + " ago"
-			}
-			chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label})
-		}
+		chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label})
 	}
 
 	for _, c := range checks {
 		series := ChartSeries{Color: c.Color, TipName: c.TipName, Label: checkLabel(c.Check)}
 		var points []point
-		for _, s := range c.Samples {
-			p := ChartPoint{SampleView: s, CX: x(s.At), CY: float64(chart.Y)}
-			if s.OK {
-				p.CY = y(s.Duration)
-				points = append(points, point{p.CX, p.CY})
+		for _, b := range c.Buckets {
+			// A bucket is drawn in its middle, or at now for the bucket that is still filling.
+			mid := b.Start.Add(w.Size / 2)
+			if mid.After(w.Until) {
+				mid = w.Until
 			}
-			series.Samples = append(series.Samples, p)
+			p := ChartPoint{
+				Bucket: b, End: b.Start.Add(w.Size), AvgLabel: formatLatency(b.Avg()),
+				MaxLatency: formatLatency(b.Max), CX: x(mid), FailY: float64(chart.Y),
+			}
+			if b.Passed() > 0 {
+				p.LineY = y(b.Avg())
+				points = append(points, point{p.CX, p.LineY})
+			}
+			series.Points = append(series.Points, p)
 		}
 		series.Line = smoothPath(points)
 		if len(points) > 1 {
@@ -155,38 +196,14 @@ func buildChart(checks []CheckView, area chartArea, now time.Time) *Chart {
 }
 
 // buildNodeChart returns the chart drawn inside a graph server node, with its labels starting at top.
-func buildNodeChart(checks []CheckView, top int) *Chart {
+func buildNodeChart(checks []CheckView, top int, w chartWindow) *Chart {
 	chart := buildChart(checks, chartArea{
 		X: chartLeft, Y: top + chartLabelHeight, W: serverWidth - chartLeft - chartRight, H: chartHeight,
-	}, time.Time{})
+	}, w)
 	if chart != nil {
 		chart.LabelY = top + 9
 	}
 	return chart
-}
-
-// niceCeil rounds a duration up to 1, 2 or 5 times a power of ten (in nanoseconds), for a readable axis.
-func niceCeil(d time.Duration) time.Duration {
-	exp := math.Pow(10, math.Floor(math.Log10(float64(d))))
-	for _, m := range []float64{1, 2, 5, 10} {
-		if float64(d) <= m*exp {
-			return time.Duration(m * exp)
-		}
-	}
-	return d
-}
-
-// formatSpan formats a length of time briefly, e.g. "45s" or "2m 10s".
-func formatSpan(d time.Duration) string {
-	d = max(0, d.Round(time.Second))
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
-	default:
-		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
-	}
 }
 
 type point struct{ x, y float64 }
@@ -231,4 +248,33 @@ func smoothPath(pts []point) string {
 			pts[i+1].x, pts[i+1].y)
 	}
 	return b.String()
+}
+
+// niceCeil rounds a duration up to 1, 2 or 5 times a power of ten (in nanoseconds), for a readable axis.
+func niceCeil(d time.Duration) time.Duration {
+	exp := math.Pow(10, math.Floor(math.Log10(float64(d))))
+	for _, m := range []float64{1, 2, 5, 10} {
+		if float64(d) <= m*exp {
+			return time.Duration(m * exp)
+		}
+	}
+	return d
+}
+
+// formatSpan formats a length of time briefly, e.g. "45s", "2m 10s", "5m" or "1h".
+func formatSpan(d time.Duration) string {
+	d = max(0, d.Round(time.Second))
+	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", s)
+	case d < time.Hour && s == 0:
+		return fmt.Sprintf("%dm", m)
+	case d < time.Hour:
+		return fmt.Sprintf("%dm %ds", m, s)
+	case m == 0:
+		return fmt.Sprintf("%dh", h)
+	default:
+		return fmt.Sprintf("%dh %dm", h, m)
+	}
 }

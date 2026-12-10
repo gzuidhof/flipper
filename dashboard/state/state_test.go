@@ -178,3 +178,57 @@ func TestDefaultTargets(t *testing.T) {
 	assert.Equal(t, "1", s.FloatingIPs["101"].CurrentTarget)
 	assert.True(t, s.Servers["2"].IsUnhealthy())
 }
+
+func TestCheckHistory(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := NewMemoryStore(0)
+	key := CheckKey{GroupID: "g", ServerID: "1", CheckID: "health__ipv4"}
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// Three minutes of results every 10 seconds, failing in the second minute.
+	for i := range 18 {
+		at := start.Add(time.Duration(i) * 10 * time.Second)
+		ok := at.Minute() != 1
+		require.NoError(t, s.AddCheckResult(ctx, key, at, ok, time.Duration(i+1)*time.Millisecond))
+	}
+
+	buckets, err := s.CheckHistory(ctx, key, start, BucketSize)
+	require.NoError(t, err)
+	require.Len(t, buckets, 3)
+	assert.Equal(t, Bucket{Start: start, Count: 6, Sum: 21 * time.Millisecond, Max: 6 * time.Millisecond}, buckets[0])
+	assert.Equal(t, 6, buckets[1].Failures)
+	assert.Zero(t, buckets[1].Avg())
+	assert.Equal(t, 15500*time.Microsecond, buckets[2].Avg())
+
+	// Merged into bigger buckets, and only from since.
+	merged, err := s.CheckHistory(ctx, key, start.Add(time.Minute), 5*time.Minute)
+	require.NoError(t, err)
+	require.Len(t, merged, 1)
+	assert.Equal(t, 12, merged[0].Count)
+	assert.Equal(t, 6, merged[0].Failures)
+
+	// Other checks have no history.
+	none, err := s.CheckHistory(ctx, CheckKey{GroupID: "g"}, start, BucketSize)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestCheckHistoryRetention(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := NewMemoryStore(0)
+	key := CheckKey{GroupID: "g", ServerID: "1", CheckID: "c"}
+	gone := CheckKey{GroupID: "g", ServerID: "2", CheckID: "c"}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	require.NoError(t, s.AddCheckResult(ctx, gone, start, true, time.Millisecond))
+	// A day and a bit of results, every minute.
+	for i := range int(HistoryRetention/time.Minute) + 30 {
+		require.NoError(t, s.AddCheckResult(ctx, key, start.Add(time.Duration(i)*time.Minute), true, time.Millisecond))
+	}
+
+	assert.Len(t, s.history[key], int(HistoryRetention/BucketSize))
+	// The check that stopped reporting is dropped once its history is too old.
+	assert.NotContains(t, s.history, gone)
+}

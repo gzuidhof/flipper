@@ -21,7 +21,7 @@ import (
 const historySize = 40
 
 // planHistorySize is the number of plans kept per group.
-const planHistorySize = 25
+const planHistorySize = 100
 
 // Recorder turns what the monitor does into group snapshots and events, and writes them to a Store.
 // It implements monitor.Hooks.
@@ -207,6 +207,10 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 				})
 				if over := len(c.History) - historySize; over > 0 {
 					c.History = slices.Delete(c.History, 0, over)
+				}
+				key := CheckKey{GroupID: g.ID, ServerID: srv.ID, CheckID: id}
+				if err := r.store.AddCheckResult(context.Background(), key, u.Timestamp, u.ResultType.Healthy(), u.Duration); err != nil {
+					r.logger.Error("Dashboard failed to save check result.", slog.String("error", err.Error()))
 				}
 				r.listener.Checked(CheckEvent{
 					GroupID: g.ID, ServerID: srv.ID, CheckID: id, At: u.Timestamp, OK: u.ResultType.Healthy(),

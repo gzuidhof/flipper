@@ -196,21 +196,34 @@
         tip.append(el);
         return el;
     };
+    const hhmm = (date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const showTip = (el) => {
         const d = el.dataset;
-        const ok = d.ok === "true";
         const at = new Date(d.at);
         const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
         tip.replaceChildren();
-        tip.dataset.ok = String(ok);
         const name = el.closest("[data-tip-name]");
         if (name) tipLine("tip-name", name.dataset.tipName);
-        tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
-        tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
-            + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
-        if (d.error) tipLine("tip-error", d.error);
-        if (d.streak) tipLine("tip-streak", d.streak);
-        if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
+        if (d.kind === "bucket") {
+            // A chart point: the results of a period of time.
+            const failures = Number(d.failures);
+            const passed = Number(d.count) - failures;
+            tip.dataset.ok = String(failures === 0);
+            tipLine("tip-time", hhmm(at) + "–" + hhmm(new Date(d.to)) + " · " + fmtDur(ago) + " ago");
+            tipLine("tip-result", d.count + (d.count === "1" ? " result" : " results")
+                + (failures ? ", " + failures + " failed" : ", all passed"));
+            if (passed) tipLine("tip-streak", "Average " + d.avg + ", max " + d.max);
+        } else {
+            // A single result.
+            const ok = d.ok === "true";
+            tip.dataset.ok = String(ok);
+            tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
+            tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
+                + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
+            if (d.error) tipLine("tip-error", d.error);
+            if (d.streak) tipLine("tip-streak", d.streak);
+            if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
+        }
 
         tip.hidden = false;
         const r = el.getBoundingClientRect();
@@ -274,6 +287,7 @@
 
     // Detail panel of a server. Its content is fetched when it opens, and again on every live update.
     let openServer = null;
+    let chartRange = storage.get("flipper.chartRange") || "1h";
     let opener = null;
     let loading = false;
     let reloadPanel = false;
@@ -284,7 +298,8 @@
         const wanted = openServer;
         try {
             const res = await fetch("/dashboard/server?group=" + encodeURIComponent(wanted.group)
-                + "&server=" + encodeURIComponent(wanted.server), { cache: "no-store" });
+                + "&server=" + encodeURIComponent(wanted.server) + "&range=" + encodeURIComponent(chartRange),
+            { cache: "no-store" });
             const html = res.ok ? await res.text()
                 : '<p class="muted">This server is no longer monitored.</p>';
             if (openServer === wanted) {
@@ -318,6 +333,13 @@
     };
     dash.addEventListener("click", (e) => {
         if (e.target.closest("[data-close-panel]")) { closePanel(); return; }
+        const range = e.target.closest("[data-chart-range]");
+        if (range) {
+            chartRange = range.dataset.chartRange;
+            storage.set("flipper.chartRange", chartRange);
+            loadPanel();
+            return;
+        }
         const el = e.target.closest("[data-open-server]");
         if (el && !e.target.closest("a")) openPanel(el);
     });

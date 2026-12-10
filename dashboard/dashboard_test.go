@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -134,26 +135,46 @@ func TestHistoryBubbles(t *testing.T) {
 
 func TestBuildChart(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, buildNodeChart([]CheckView{{}}, 0))
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	w := newChartWindow(now, time.Hour, time.Minute)
+	assert.Nil(t, buildNodeChart([]CheckView{{}}, 0, w))
 
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	sample := func(sec int, ok bool, d time.Duration) SampleView {
-		return SampleView{Sample: state.Sample{At: start.Add(time.Duration(sec) * time.Second), OK: ok, Duration: d}}
+	bucket := func(minutesAgo, count, failures int, avg time.Duration) state.Bucket {
+		return state.Bucket{
+			Start: now.Add(-time.Duration(minutesAgo) * time.Minute), Count: count, Failures: failures,
+			Sum: avg * time.Duration(count-failures), Max: avg,
+		}
 	}
 	chart := buildNodeChart([]CheckView{
-		{Samples: []SampleView{sample(0, true, 3*time.Millisecond), sample(30, false, time.Second)}},
-		{Samples: []SampleView{sample(60, true, 4*time.Millisecond)}},
-	}, 100)
+		{Buckets: []state.Bucket{bucket(60, 10, 0, 3*time.Millisecond), bucket(30, 10, 10, 0)}},
+		{Buckets: []state.Bucket{bucket(0, 5, 1, 4*time.Millisecond)}},
+	}, 100, w)
 	require.NotNil(t, chart)
-	assert.Equal(t, "5.0 ms", chart.MaxLabel) // 4 ms rounded up; the failure's duration is ignored.
-	assert.Equal(t, "1m 0s", chart.SpanLabel)
+	assert.Equal(t, "5.0 ms", chart.MaxLabel) // The highest average, 4 ms, rounded up.
+	assert.Equal(t, "1h", chart.SpanLabel)
 	require.Len(t, chart.Series, 2)
 
-	first := chart.Series[0].Samples
-	assert.InDelta(t, float64(chart.X), first[0].CX, 0.01)
-	assert.InDelta(t, float64(chart.Y), first[1].CY, 0.01) // Failures are drawn at the top.
-	assert.NotContains(t, chart.Series[0].Line, "C")       // Only the pass is on the line.
-	assert.InDelta(t, float64(chart.X+chart.W), chart.Series[1].Samples[0].CX, 0.01)
+	first := chart.Series[0].Points
+	// A bucket is drawn in its middle: half a minute into the hour.
+	assert.InDelta(t, float64(chart.X)+float64(chart.W)/120, first[0].CX, 0.01)
+	// A bucket where everything failed has no point on the line, only a diamond at the top.
+	assert.Zero(t, first[1].LineY)
+	assert.InDelta(t, float64(chart.Y), first[1].FailY, 0.01)
+	assert.NotContains(t, chart.Series[0].Line, "C")
+	// The bucket that is still filling is drawn at now.
+	assert.InDelta(t, float64(chart.X+chart.W), chart.Series[1].Points[0].CX, 0.01)
+
+	labels := make([]string, 0, len(chart.XTicks))
+	for _, tick := range chart.XTicks {
+		labels = append(labels, tick.Label)
+	}
+	assert.Equal(t, []string{"1h ago", "45m ago", "30m ago", "15m ago", "now"}, labels)
+
+	// Without an hour of history, the chart starts where the history does.
+	short := buildNodeChart([]CheckView{{Buckets: []state.Bucket{bucket(3, 10, 0, time.Millisecond)}}}, 0, w)
+	require.NotNil(t, short)
+	assert.Equal(t, "3m", short.SpanLabel)
+	assert.Equal(t, "3m ago", short.XTicks[0].Label)
 }
 
 func TestStreak(t *testing.T) {
@@ -201,6 +222,10 @@ func TestServerDetail(t *testing.T) {
 	assert.Contains(t, body, "10.0.0.2")
 	assert.Contains(t, body, "Moving away from this server")
 	assert.NotContains(t, body, "<html")
+	assert.Contains(t, body, "No results in the last 1h")
+
+	_, body = get("group=g&server=2&range=6h")
+	assert.Contains(t, body, `data-chart-range="6h" aria-selected="true"`)
 
 	status, _ = get("group=g&server=nope")
 	assert.Equal(t, http.StatusNotFound, status)
@@ -299,4 +324,44 @@ func TestBuildPlanDiagram(t *testing.T) {
 		assert.LessOrEqual(t, b.Y+b.H, d.Height)
 		assert.LessOrEqual(t, b.X+b.W, d.Width)
 	}
+}
+
+// TestRenderCharts renders the page and the detail panel of a server with a check and history, so the charts are
+// drawn.
+func TestRenderCharts(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	g := state.Group{
+		ID: "g", DisplayName: "Group", HasResources: true,
+		Servers: []state.Server{{ID: "1", Name: "server-1", Status: "healthy", Checks: []state.Check{{
+			ID: "health__ipv4", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv4", State: "healthy",
+			History: []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy", Rise: 1}},
+		}}}},
+	}
+	hist := func(_ state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
+		return []state.Bucket{
+			{Start: since.Add(size).Truncate(size), Count: 4, Failures: 1, Sum: 6 * time.Millisecond, Max: 3 * time.Millisecond},
+			{Start: now.Truncate(size), Count: 2, Sum: 4 * time.Millisecond, Max: 2 * time.Millisecond},
+		}
+	}
+	engine := template.NewEmbedded()
+
+	var page bytes.Buffer
+	require.NoError(t, template.Page[PageData](engine, "dashboard").ExecuteTemplate(&page,
+		buildPage("test", []state.Group{g}, nil, hist, now)))
+	assert.Contains(t, page.String(), `class="g-chart-pt"`)   // Graph node chart.
+	assert.Contains(t, page.String(), `class="g-chart-fail"`) // Its failure diamond.
+	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
+	assert.Contains(t, page.String(), `data-kind="bucket" data-at=`)
+	assert.Contains(t, page.String(), `data-count="4" data-failures="1" data-avg="2.0 ms" data-max="3.0 ms"`)
+
+	detail, ok := buildServerDetail(g, "1", hist, chartRanges[2], now)
+	require.True(t, ok)
+	var panel bytes.Buffer
+	require.NoError(t, template.Page[ServerDetail](engine, "dashboard").ExecuteBlock(&panel, "server_detail", detail))
+	assert.Contains(t, panel.String(), `class="large-chart"`)
+	assert.Contains(t, panel.String(), `data-chart-range="24h" aria-selected="true"`)
+	assert.Contains(t, panel.String(), "per 15 minutes")
+	// The history starts one bucket into the 24 hours, so the chart does too.
+	assert.Contains(t, panel.String(), "23h 45m ago")
 }
