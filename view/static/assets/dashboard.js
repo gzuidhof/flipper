@@ -67,10 +67,24 @@
         }
     };
     const morphChildren = (fromParent, toParent) => {
-        const keyed = new Map();
-        for (const child of fromParent.children) {
+        // Keyed elements that are gone are removed first: otherwise every element after them is moved, and moving
+        // an element restarts its CSS animations (like the fade-in of new results).
+        const wanted = new Set();
+        for (const child of toParent.children) {
             const key = keyOf(child);
-            if (key) keyed.set(key, child);
+            if (key) wanted.add(key);
+        }
+        const keyed = new Map();
+        for (const child of [...fromParent.children]) {
+            // Elements the script added (data-client) are not in the new HTML: remove them, they are added again.
+            if (child.hasAttribute("data-client")) {
+                child.remove();
+                continue;
+            }
+            const key = keyOf(child);
+            if (!key) continue;
+            if (wanted.has(key)) keyed.set(key, child);
+            else child.remove();
         }
         let cur = fromParent.firstChild;
         for (const next of [...toParent.childNodes]) {
@@ -221,6 +235,7 @@
             for (const row of run) row.hidden = !open;
 
             const summary = document.createElement("tr");
+            summary.dataset.client = "";
             const failing = [...outcomes.values()].some((outcome) => outcome !== "ok");
             summary.className = "run-summary " + (failing ? "lvl-error" : "lvl-ok");
             const cell = document.createElement("td");
