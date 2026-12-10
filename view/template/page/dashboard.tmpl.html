@@ -17,6 +17,16 @@
 </div>
 {{ end }}
 
+{{ define "footer_extra" }}
+<p class="ta-center small time-zone">
+    Times in
+    <span class="zone-switch" role="group" aria-label="Time zone">
+        <button type="button" data-time-zone="local" aria-pressed="true">local time</button>
+        <button type="button" data-time-zone="utc" aria-pressed="false">UTC</button>
+    </span>
+</p>
+{{ end }}
+
 {{ define "content" }}
 <div class="dash" data-mode="list" data-activity="collapsed">
     <div id="dashboard">{{ template "dashboard" . }}</div>
@@ -298,7 +308,7 @@
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
-                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
             </td>
         </tr>
         {{ if .LastError }}
@@ -325,7 +335,7 @@
                 {{ end }}
             </svg>
             {{/* Failures are diamonds, placed by percentage so the stretching doesn't distort them. */}}
-            {{ range .Series }}{{ range .Points }}{{ if .Failures }}<svg class="mini-fail" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
+            {{ range .Series }}{{ range .Points }}{{ if .Failures }}<svg class="mini-fail" data-key="f-{{ .Start.Unix }}" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
         </svg>
     </button>
     </div>
@@ -383,7 +393,7 @@
             {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
             <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
             {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-key="r-{{ .At.UnixNano }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
         </g>
         {{ end }}
         {{ with .Chart }}
@@ -397,7 +407,7 @@
                 {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
                 {{ $color := .Color }}
-                {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="1.8" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+                {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="1.8" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
             </g>
             {{ end }}
         </g>
@@ -453,9 +463,13 @@
 
     <div class="detail-chart-head">
         <h3>Latency</h3>
-        <div class="tabs" role="tablist" aria-label="Period">
-            {{ $current := .Range }}
-            {{ range .Ranges }}<button type="button" role="tab" data-chart-range="{{ . }}" aria-selected="{{ eq . $current }}">{{ . }}</button>{{ end }}
+        <div class="chart-controls">
+            <button type="button" class="chart-time-toggle" data-toggle-chart-time aria-pressed="false"
+                title="Show clock times" aria-label="Show clock times on the time axis"></button>
+            <div class="tabs" role="tablist" aria-label="Period">
+                {{ $current := .Range }}
+                {{ range .Ranges }}<button type="button" role="tab" data-chart-range="{{ . }}" aria-selected="{{ eq . $current }}">{{ . }}</button>{{ end }}
+            </div>
         </div>
     </div>
     {{ with .Chart }}
@@ -466,14 +480,14 @@
         <text class="axis-label" x="{{ sub $c.X 8 }}" y="{{ add .Pos 4 }}" text-anchor="end">{{ .Label }}</text>
         {{ end }}
         {{ range .XTicks }}
-        <text class="axis-label" x="{{ printf "%.1f" .Pos }}" y="{{ add $c.Y $c.H 18 }}" text-anchor="middle">{{ .Label }}</text>
+        <text class="axis-label" x="{{ printf "%.1f" .Pos }}" y="{{ add $c.Y $c.H 18 }}" text-anchor="middle" data-at="{{ template "iso" .At }}" data-ago-label="{{ .Label }}">{{ .Label }}</text>
         {{ end }}
         {{ range .Series }}
         <g data-tip-name="{{ .TipName }}">
             {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
             {{ $color := .Color }}
-            {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="3" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+            {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="3" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
         </g>
         {{ end }}
     </svg>
@@ -527,7 +541,7 @@
 
         {{ if .LastError }}<pre class="check-error-box">{{ .LastError }}</pre>{{ end }}
 
-        <span class="hist detail-hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+        <span class="hist detail-hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
         {{ template "results" . }}
 
         {{ with .Config }}

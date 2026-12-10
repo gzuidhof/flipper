@@ -89,6 +89,8 @@ type Chart struct {
 type ChartTick struct {
 	Pos   float64
 	Label string
+	// At is the time of a label on the time axis, so the page can show it as a clock time instead.
+	At time.Time
 }
 
 // ChartSeries is the latency of one check.
@@ -165,7 +167,7 @@ func buildChart(checks []CheckView, area chartArea, w chartWindow) *Chart {
 		if ago := roundSpan(w.Until.Sub(t)); ago > 0 {
 			label = formatSpan(ago) + " ago"
 		}
-		chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label})
+		chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label, At: t})
 	}
 
 	for _, c := range checks {

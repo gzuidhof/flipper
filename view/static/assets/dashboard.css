@@ -14,6 +14,7 @@
     --line: #e4e4e7;
     --muted: #71717a;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --clock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.5V8l2.5 1.5'/%3E%3C/svg%3E");
     --lock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.5'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E");
     --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5'/%3E%3C/svg%3E");
 
@@ -329,6 +330,32 @@
 
 .large-chart { display: block; width: 100%; height: auto; }
 .detail-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 1.5em 0 0.5em; }
+.chart-controls { display: flex; align-items: center; gap: 0.4em; }
+/* Switches the time axis between how long ago and clock times. */
+.chart-time-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fafafa;
+    color: var(--muted);
+    cursor: pointer;
+}
+.chart-time-toggle::before {
+    content: "";
+    width: 1em;
+    height: 1em;
+    background: currentColor;
+    -webkit-mask: var(--clock-icon) center / contain no-repeat;
+    mask: var(--clock-icon) center / contain no-repeat;
+}
+.chart-time-toggle:hover { color: #000; }
+.chart-time-toggle[aria-pressed="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.chart-time-toggle:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
 .detail .detail-chart-head h3 { margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.35em; }
@@ -717,3 +744,29 @@ body.panel-open { overflow: hidden; }
 .run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; white-space: nowrap; } /* "✓ 999 passed" */
 .run-meta { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .results tr[hidden] { display: none; }
+
+/* The time zone switch in the (dark) footer. */
+footer .time-zone { margin-top: 1.2em; color: #777; }
+.zone-switch { display: inline-flex; gap: 0.15em; margin-left: 0.3em; }
+.zone-switch button {
+    padding: 0.05em 0.45em;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: #999;
+    font: inherit;
+    cursor: pointer;
+}
+.zone-switch button:hover { color: #ddd; }
+.zone-switch button[aria-pressed="true"] { border-color: #555; color: #fff; }
+.zone-switch button:focus-visible { outline: 2px solid #ddd; outline-offset: 1px; }
+
+/* New results and chart points fade in. Live updates keep the existing ones (they are keyed by their time), so
+   only new ones are added and fade in; the bubbles in the graph slide along as the history moves on. */
+.g-bubble, .hist i, .g-chart-pt, .g-chart-fail, .mini-fail { animation: fade-in 600ms ease-out; }
+.g-bubble { transition: cx 300ms ease; }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .g-bubble, .hist i, .g-chart-pt, .g-chart-fail, .mini-fail { animation: none; }
+    .g-bubble { transition: none; }
+}

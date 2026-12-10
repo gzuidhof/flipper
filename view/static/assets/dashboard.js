@@ -1,18 +1,48 @@
 // Live dashboard: view mode, live updates over server-sent events, check pings, tooltips, the server
 // detail panel and copy buttons.
 (() => {
-    // Pages without the live dashboard, like the activity page, only show their times in the viewer's time zone.
-    if (!document.getElementById("dashboard")) {
-        const today = new Date().toDateString();
-        for (const el of document.querySelectorAll("time[datetime]")) {
+    const storage = {
+        get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+        set(key, value) { try { localStorage.setItem(key, value); } catch { /* Not available. */ } },
+    };
+
+    // Clock times are shown in the viewer's time zone, or in UTC: a setting near the footer, for all pages.
+    let utc = storage.get("flipper.timeZone") === "utc";
+    const zone = () => (utc ? { timeZone: "UTC" } : {});
+    const fmtTime = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", ...zone() });
+    const fmtHM = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...zone() });
+    const fmtDate = (d) => d.toLocaleDateString([], zone());
+    const fmtDay = (d) => d.toLocaleDateString([], { weekday: "short", ...zone() });
+    const fmtFull = (d) => d.toLocaleString([], zone()) + (utc ? " UTC" : "");
+    const localizeIn = (roots) => {
+        const today = fmtDate(new Date());
+        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[datetime]")])) {
             const d = new Date(el.dateTime);
-            el.title = d.toLocaleString();
+            el.title = fmtFull(d);
             if (el.hasAttribute("data-clock")) {
-                el.textContent = d.toDateString() === today
-                    ? d.toLocaleTimeString()
-                    : d.toLocaleDateString() + " " + d.toLocaleTimeString();
+                el.textContent = fmtDate(d) === today ? fmtTime(d) : fmtDate(d) + " " + fmtTime(d);
             }
         }
+    };
+    let onTimeZoneChange = () => localizeIn([document]);
+    const applyTimeZoneButtons = () => {
+        for (const b of document.querySelectorAll("[data-time-zone]")) {
+            b.setAttribute("aria-pressed", String((b.dataset.timeZone === "utc") === utc));
+        }
+    };
+    document.addEventListener("click", (e) => {
+        const button = e.target.closest("[data-time-zone]");
+        if (!button) return;
+        utc = button.dataset.timeZone === "utc";
+        storage.set("flipper.timeZone", utc ? "utc" : "local");
+        applyTimeZoneButtons();
+        onTimeZoneChange();
+    });
+    applyTimeZoneButtons();
+
+    // Pages without the live dashboard, like the activity page, only show their times.
+    if (!document.getElementById("dashboard")) {
+        localizeIn([document]);
         return;
     }
 
@@ -81,11 +111,6 @@
     const panelBody = document.getElementById("panel-body");
     // The dashboard and the detail panel are both updated live.
     const roots = [target, panelBody];
-    const storage = {
-        get(key) { try { return localStorage.getItem(key); } catch { return null; } },
-        set(key, value) { try { localStorage.setItem(key, value); } catch { /* Not available. */ } },
-    };
-
     // View mode and the expanded activity log live outside #dashboard, so they survive live updates.
     const setMode = (mode) => {
         dash.dataset.mode = mode;
@@ -162,18 +187,7 @@
             el.textContent = el.dataset.ago === "dur" ? fmtDur(s) : s < 3 ? "just now" : fmtDur(s) + " ago";
         }
     };
-    const localize = () => {
-        const today = new Date().toDateString();
-        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[datetime]")])) {
-            const d = new Date(el.dateTime);
-            el.title = d.toLocaleString();
-            if (el.hasAttribute("data-clock")) {
-                el.textContent = d.toDateString() === today
-                    ? d.toLocaleTimeString()
-                    : d.toLocaleDateString() + " " + d.toLocaleTimeString();
-            }
-        }
-    };
+    const localize = () => localizeIn(roots);
     // Runs of results with the same outcome in the panel's result table are collapsed into a summary row, which
     // expands them. A live update renders all rows again, so the runs are collapsed again after each, keeping the
     // runs that were expanded (by their oldest row, which stays the same while a run grows).
@@ -202,7 +216,7 @@
             const ok = first.dataset.outcome === "ok";
             const checks = [...new Set(run.map((row) => row.dataset.checkName))].join(", ");
             const times = run.map((row) => new Date(row.querySelector("time").dateTime));
-            const range = times[times.length - 1].toLocaleTimeString() + "–" + times[0].toLocaleTimeString();
+            const range = fmtTime(times[times.length - 1]) + "–" + fmtTime(times[0]);
             const outcome = ok ? run.length + " passed" : run.length + " × " + first.querySelector(".result").textContent.trim().replace(/^✕\s*/, "");
 
             const summary = document.createElement("tr");
@@ -236,7 +250,35 @@
         applyResultRuns();
     });
 
-    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); };
+    // The time axis of the large chart shows how long ago ("45m ago") or, toggled, clock times ("14:15"). The
+    // labels are rendered as "ago" and carry their time, so they are switched after every update.
+    let clockTimes = storage.get("flipper.chartTime") === "clock";
+    const applyChartTime = () => {
+        const toggle = panelBody.querySelector("[data-toggle-chart-time]");
+        if (toggle) {
+            toggle.setAttribute("aria-pressed", String(clockTimes));
+            toggle.title = clockTimes ? "Show how long ago" : "Show clock times";
+            toggle.setAttribute("aria-label", clockTimes
+                ? "Show how long ago on the time axis" : "Show clock times on the time axis");
+        }
+        const labels = [...panelBody.querySelectorAll(".large-chart text[data-at]")];
+        if (labels.length === 0) return;
+        const times = labels.map((el) => new Date(el.dataset.at));
+        // Over more than a day and a half, the day matters too.
+        const long = times[times.length - 1] - times[0] > 36 * 3600 * 1000;
+        labels.forEach((el, i) => {
+            const d = times[i];
+            el.textContent = !clockTimes ? el.dataset.agoLabel : long ? fmtDay(d) + " " + fmtHM(d) : fmtHM(d);
+        });
+    };
+    dash.addEventListener("click", (e) => {
+        if (!e.target.closest("[data-toggle-chart-time]")) return;
+        clockTimes = !clockTimes;
+        storage.set("flipper.chartTime", clockTimes ? "clock" : "ago");
+        applyChartTime();
+    });
+
+    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime(); };
     refresh();
     setInterval(tick, 1000);
 
@@ -273,7 +315,6 @@
         tip.append(el);
         return el;
     };
-    const hhmm = (date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
     // The results of a check are in the page once, as JSON; bars and bubbles carry their index. See ResultsData.
     const resultOf = (el) => {
@@ -314,14 +355,14 @@
             const failures = Number(d.failures);
             const passed = Number(d.count) - failures;
             tip.dataset.ok = String(failures === 0);
-            tipLine("tip-time", hhmm(at) + "–" + hhmm(new Date(d.to)) + " · " + fmtDur(ago) + " ago");
+            tipLine("tip-time", fmtHM(at) + "–" + fmtHM(new Date(d.to)) + " · " + fmtDur(ago) + " ago");
             tipLine("tip-result", d.count + (d.count === "1" ? " result" : " results")
                 + (failures ? ", " + failures + " failed" : ", all passed"));
             if (passed) tipLine("tip-streak", "Average " + d.avg + ", max " + d.max);
         } else {
             // A single result.
             tip.dataset.ok = String(result.ok);
-            tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
+            tipLine("tip-time", fmtTime(at) + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
             tipLine("tip-result", (result.ok ? "Passed" : "Failed") + (result.latency ? " in " + result.latency : "")
                 + (result.code ? " · HTTP " + result.code : ""));
             if (result.error) tipLine("tip-error", result.error);
@@ -471,6 +512,11 @@
             openPanel({ group: el.dataset.group, server: el.dataset.server }, el);
         }
     });
+
+    onTimeZoneChange = () => {
+        refresh();
+        refreshTip();
+    };
 
     // Open the panel of a link, and follow changes to the address.
     const followHash = () => {
