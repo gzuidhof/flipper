@@ -181,7 +181,7 @@ func TestBuildChart(t *testing.T) {
 func TestStreak(t *testing.T) {
 	t.Parallel()
 	failing := state.Check{State: "healthy", Fall: 1, FallThreshold: 3, History: []state.Sample{{OK: false}}}
-	assert.Equal(t, Streak{Text: "✕ 1/3", Level: "warn", Caption: "failures before unhealthy",
+	assert.Equal(t, Streak{Text: "✕ 1/3", Level: LevelWarn, Caption: "failures before unhealthy",
 		Title: "1 of the 3 failures in a row needed to turn unhealthy"}, streakFor(failing))
 
 	down := state.Check{State: "unhealthy", Fall: 7, FallThreshold: 3, History: []state.Sample{{OK: false}}}
@@ -280,8 +280,8 @@ func TestBuildPlans(t *testing.T) {
 	assert.Equal(t, []string{"pending-a", "plan-p2", "plan-p3", "plan-p1"}, keys)
 
 	assert.Equal(t, "read-only", plans[0].Status)
-	assert.Equal(t, "error", plans[0].Actions[0].FromLevel)
-	assert.Equal(t, "ok", plans[0].Actions[0].ToLevel)
+	assert.Equal(t, LevelError, plans[0].Actions[0].FromLevel)
+	assert.Equal(t, LevelOK, plans[0].Actions[0].ToLevel)
 	assert.Equal(t, "Failed", plans[1].Label)
 	assert.Equal(t, "Executing", plans[2].Label)
 }
@@ -307,7 +307,7 @@ func TestBuildPlanDiagram(t *testing.T) {
 	// All the group's resources, and the floating IP that is gone.
 	require.Len(t, d.FloatingIPs, 4)
 	assert.Len(t, d.Servers, 3)
-	assert.Equal(t, "error", d.Servers[0].Level)
+	assert.Equal(t, LevelError, d.Servers[0].Level)
 	assert.True(t, d.FloatingIPs[0].Moved)
 	assert.False(t, d.FloatingIPs[1].Moved)
 	assert.True(t, d.FloatingIPs[3].Moved)
@@ -409,13 +409,13 @@ func TestCertFor(t *testing.T) {
 	cert := func(in time.Duration) *Cert { return certFor(state.Check{TLSNotAfter: now.Add(in)}, now) }
 
 	assert.Nil(t, certFor(state.Check{}, now))
-	assert.Equal(t, "ok", cert(30*24*time.Hour).Level)
+	assert.Equal(t, LevelOK, cert(30*24*time.Hour).Level)
 	assert.Equal(t, "30 days", cert(30*24*time.Hour).Left)
-	assert.Equal(t, "warn", cert(10*24*time.Hour).Level)
-	assert.Equal(t, "error", cert(3*24*time.Hour).Level)
+	assert.Equal(t, LevelWarn, cert(10*24*time.Hour).Level)
+	assert.Equal(t, LevelError, cert(3*24*time.Hour).Level)
 	assert.Contains(t, cert(3*24*time.Hour).Title, "in 3 days")
 	assert.Equal(t, "expired", cert(-time.Hour).Left)
-	assert.Equal(t, "error", cert(-time.Hour).Level)
+	assert.Equal(t, LevelError, cert(-time.Hour).Level)
 }
 
 func TestAvailability(t *testing.T) {
@@ -437,9 +437,9 @@ func TestAvailability(t *testing.T) {
 	assert.Equal(t, "100%", of(10, 10, long).Percent)
 	// Rounded down, so it never shows 100% while something failed.
 	assert.Equal(t, "99.9%", of(9999, 10000, long).Percent)
-	assert.Equal(t, "ok", of(9999, 10000, long).Level)
-	assert.Equal(t, "warn", of(98, 100, long).Level)
-	assert.Equal(t, "error", of(94, 100, long).Level)
+	assert.Equal(t, LevelOK, of(9999, 10000, long).Level)
+	assert.Equal(t, LevelWarn, of(98, 100, long).Level)
+	assert.Equal(t, LevelError, of(94, 100, long).Level)
 	assert.Equal(t, "24h", of(10, 10, long).Span())
 
 	// A history shorter than a day starts at the minute of its first result.

@@ -19,7 +19,7 @@ const (
 type Cert struct {
 	Expires time.Time
 	// Level is "ok", "warn" (expires within 14 days) or "error" (within 7 days, or expired).
-	Level string
+	Level Level
 	// Left says how long it is valid, e.g. "23 days" or "expired"; Title says when it expires.
 	Left  string
 	Title string
@@ -32,19 +32,19 @@ func certFor(c state.Check, now time.Time) *Cert {
 	}
 	left := c.TLSNotAfter.Sub(now)
 	days := int(left.Hours() / 24)
-	cert := &Cert{Expires: c.TLSNotAfter, Level: "ok", Left: plural(days, "day")}
+	cert := &Cert{Expires: c.TLSNotAfter, Level: LevelOK, Left: plural(days, "day")}
 	if days == 0 {
 		cert.Left = fmt.Sprintf("%d hours", int(left.Hours()))
 	}
 	switch {
 	case left <= 0:
-		cert.Level, cert.Left = "error", "expired"
+		cert.Level, cert.Left = LevelError, "expired"
 		cert.Title = "The certificate expired on " + c.TLSNotAfter.UTC().Format("2 Jan 2006 15:04 UTC")
 		return cert
 	case left < certErrorWithin:
-		cert.Level = "error"
+		cert.Level = LevelError
 	case left < certWarnWithin:
-		cert.Level = "warn"
+		cert.Level = LevelWarn
 	}
 	cert.Title = fmt.Sprintf("The certificate expires on %s, in %s",
 		c.TLSNotAfter.UTC().Format("2 Jan 2006 15:04 UTC"), plural(days, "day"))
@@ -66,7 +66,7 @@ type Availability struct {
 	Until   time.Time
 	Percent string
 	// Level is "ok", "warn" (below 99%) or "error" (below 95%).
-	Level string
+	Level Level
 }
 
 // Span describes the period, e.g. "24h" or "3h 10m".
@@ -97,12 +97,12 @@ func (a *Availability) finish() *Availability {
 		// Rounded down, so it never shows 100% while something failed.
 		a.Percent = strconv.FormatFloat(math.Floor(ratio*1000)/10, 'f', 1, 64) + "%"
 	}
-	a.Level = "ok"
+	a.Level = LevelOK
 	switch {
 	case ratio < 0.95:
-		a.Level = "error"
+		a.Level = LevelError
 	case ratio < 0.99:
-		a.Level = "warn"
+		a.Level = LevelWarn
 	}
 	return a
 }

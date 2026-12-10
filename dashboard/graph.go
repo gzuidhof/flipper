@@ -64,7 +64,7 @@ type GraphFloatingIP struct {
 	// Accent is the path of the colored strip on the left of the node.
 	Accent string
 	// Level is the style level of the floating IP, following the health of the server it points at.
-	Level string
+	Level Level
 }
 
 // GraphServer is a server node, with its checks drawn inside.
@@ -72,7 +72,7 @@ type GraphServer struct {
 	GraphBox
 	Server ServerView
 	Label  string
-	Level  string
+	Level  Level
 	// Accent is the path of the colored strip on the top of the node.
 	Accent string
 	// Lines are the lines of text under the name: the location and the IPs.
@@ -112,7 +112,7 @@ type GraphSample struct {
 // GraphEdge is a line from a floating IP to a server.
 type GraphEdge struct {
 	Path  string
-	Level string
+	Level Level
 	// Pending is true for a reassignment that is about to happen (or would, for read-only groups).
 	Pending bool
 	// Default is true for the thin line to a floating IP's default target (where it points when every server is
@@ -210,7 +210,7 @@ func buildGraph(gv GroupView) Graph {
 
 	y = 0
 	for _, f := range fips {
-		level := "unknown"
+		level := LevelUnknown
 		if i, ok := serverIndex[f.TargetID]; ok {
 			level = g.Servers[i].Level
 		}
@@ -251,7 +251,7 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 	type edge struct {
 		from      GraphBox
 		to        *GraphBox
-		level     string
+		level     Level
 		pending   bool
 		isDefault bool
 	}
@@ -260,18 +260,18 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 		if i, ok := serverIndex[f.TargetID]; ok {
 			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: g.Servers[i].Level})
 		} else if f.TargetID != "" && g.Outside != nil {
-			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, level: "unknown"})
+			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, level: LevelUnknown})
 		}
 		if i, ok := serverIndex[f.DefaultTargetID]; ok && f.DefaultTargetID != f.TargetID &&
 			f.MovingTo != g.Servers[i].Server.Name {
-			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: "unknown", isDefault: true})
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: LevelUnknown, isDefault: true})
 		}
 		if f.MovingTo == "" {
 			continue
 		}
 		for i := range g.Servers {
 			if g.Servers[i].Server.Name == f.MovingTo {
-				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: "warn", pending: true})
+				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: LevelWarn, pending: true})
 				break
 			}
 		}

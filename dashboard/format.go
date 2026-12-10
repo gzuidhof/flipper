@@ -29,18 +29,6 @@ func shortIPVersion(v string) string {
 	}
 }
 
-// statusLevel is the style level of a server or check status.
-func statusLevel(status string) string {
-	switch status {
-	case "healthy":
-		return "ok"
-	case "unhealthy":
-		return "error"
-	default:
-		return "unknown"
-	}
-}
-
 // formatLatency formats the duration of a check briefly, e.g. "4.2 ms", or empty if it is not known.
 func formatLatency(d time.Duration) string {
 	switch {

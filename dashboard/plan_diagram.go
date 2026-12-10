@@ -35,7 +35,7 @@ type DiagramBox struct {
 	Sub   string
 	// Full is the untruncated name, for the tooltip.
 	Full  string
-	Level string
+	Level Level
 	// Moved is true for floating IPs the plan moves.
 	Moved bool
 }
@@ -62,12 +62,12 @@ func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 	d := &PlanDiagram{Width: diagramWidth}
 
 	serverIndex := map[string]int{}
-	addServer := func(id, name, level string) {
+	addServer := func(id, name string, level Level) {
 		if _, ok := serverIndex[id]; ok || id == "" {
 			return
 		}
 		serverIndex[id] = len(d.Servers)
-		level = cmp.Or(level, "unknown")
+		level = cmp.Or(level, LevelUnknown)
 		d.Servers = append(d.Servers, DiagramBox{
 			Label: truncate(name, diagramNameMax), Full: name, Sub: levelLabel(level), Level: level,
 		})
@@ -99,7 +99,7 @@ func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 		fips = append(fips, f)
 		d.FloatingIPs = append(d.FloatingIPs, DiagramBox{
 			Label: truncate(name, diagramNameMax), Full: name + " · " + ip, Sub: truncate(ip, diagramSubMax),
-			Level: "unknown", Moved: f.move != nil,
+			Level: LevelUnknown, Moved: f.move != nil,
 		})
 	}
 	for _, f := range g.FloatingIPs {
@@ -176,11 +176,11 @@ func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 }
 
 // levelLabel describes a server's style level, as it is now.
-func levelLabel(level string) string {
+func levelLabel(level Level) string {
 	switch level {
-	case "ok":
+	case LevelOK:
 		return "healthy now"
-	case "error":
+	case LevelError:
 		return "unhealthy now"
 	default:
 		return "status unknown"

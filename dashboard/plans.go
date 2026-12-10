@@ -21,7 +21,7 @@ type PlanView struct {
 	// Status is "pending", "read-only", "executing", "executed" or "failed".
 	Status   string
 	Label    string
-	Level    string
+	Level    Level
 	Started  time.Time
 	Duration string
 	Error    string
@@ -33,15 +33,15 @@ type PlanView struct {
 // PlanActionView is a reassignment in a plan, with the current health of the servers involved.
 type PlanActionView struct {
 	state.Action
-	FromLevel string
-	ToLevel   string
+	FromLevel Level
+	ToLevel   Level
 }
 
 // buildPlans returns the pending plans of the groups first, then the plans they executed, newest first.
 func buildPlans(groups []state.Group) []PlanView {
 	var pending, done []PlanView
 	for _, g := range groups {
-		levels := map[string]string{}
+		levels := map[string]Level{}
 		for _, s := range g.Servers {
 			levels[s.ID] = statusLevel(s.Status)
 		}
@@ -56,7 +56,7 @@ func buildPlans(groups []state.Group) []PlanView {
 		if len(g.PendingActions) > 0 {
 			p := PlanView{
 				Key: "pending-" + g.ID, GroupID: g.ID, GroupName: g.DisplayName,
-				Status: "pending", Label: "Pending", Level: "warn", Actions: actions(g.PendingActions),
+				Status: "pending", Label: "Pending", Level: LevelWarn, Actions: actions(g.PendingActions),
 			}
 			p.Diagram = buildPlanDiagram(p.Actions, g)
 			if g.ReadOnly {
@@ -72,11 +72,11 @@ func buildPlans(groups []state.Group) []PlanView {
 			}
 			switch rec.Status {
 			case state.PlanExecuting:
-				p.Label, p.Level = "Executing", "warn"
+				p.Label, p.Level = "Executing", LevelWarn
 			case state.PlanFailed:
-				p.Label, p.Level = "Failed", "error"
+				p.Label, p.Level = "Failed", LevelError
 			default:
-				p.Label, p.Level = "Executed", "ok"
+				p.Label, p.Level = "Executed", LevelOK
 			}
 			if rec.Duration > 0 {
 				p.Duration = formatLatency(rec.Duration)

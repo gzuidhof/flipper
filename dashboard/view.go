@@ -10,23 +10,10 @@ import (
 	"github.com/gzuidhof/flipper/resource"
 )
 
-// Badge is a short status label. Level is one of "ok", "warn", "error" or "unknown", and is used for styling.
+// Badge is a short status label, styled by its level.
 type Badge struct {
-	Level string
+	Level Level
 	Text  string
-}
-
-func (b Badge) rank() int {
-	switch b.Level {
-	case "error":
-		return 3
-	case "warn":
-		return 2
-	case "unknown":
-		return 1
-	default:
-		return 0
-	}
 }
 
 // PageData is everything the dashboard page shows.
@@ -73,7 +60,7 @@ type GroupView struct {
 type ServerView struct {
 	state.Server
 	// Level is the style level of the server's status.
-	Level       string
+	Level       Level
 	GroupID     string
 	FloatingIPs []FloatingIPView
 	Checks      []CheckView
@@ -101,7 +88,7 @@ type CheckView struct {
 	// TipName names the check and its server in tooltips.
 	TipName string
 	// Level is the style level of the check's state.
-	Level string
+	Level Level
 	// Color tells the checks of a server apart in charts.
 	Color   string
 	Streak  Streak
@@ -123,7 +110,7 @@ type Streak struct {
 	Caption string
 	Title   string
 	// Level is "ok" while passing, "warn" while about to change state and "error" while failing.
-	Level string
+	Level Level
 }
 
 // SampleView is a past check result prepared for display.
@@ -166,19 +153,19 @@ func streakFor(c state.Check) Streak {
 	}
 	if c.History[len(c.History)-1].OK {
 		if c.State != string(resource.StatusHealthy) && c.RiseThreshold > 1 {
-			return Streak{Text: fmt.Sprintf("✓ %d/%d", c.Rise, c.RiseThreshold), Level: "warn",
+			return Streak{Text: fmt.Sprintf("✓ %d/%d", c.Rise, c.RiseThreshold), Level: LevelWarn,
 				Caption: "passes before healthy",
 				Title:   fmt.Sprintf("%d of the %d passes in a row needed to turn healthy", c.Rise, c.RiseThreshold)}
 		}
-		return Streak{Text: fmt.Sprintf("✓ %d", c.Rise), Level: "ok", Caption: "passes in a row",
+		return Streak{Text: fmt.Sprintf("✓ %d", c.Rise), Level: LevelOK, Caption: "passes in a row",
 			Title: fmt.Sprintf("Passed %d times in a row", c.Rise)}
 	}
 	if c.State != string(resource.StatusUnhealthy) && c.FallThreshold > 1 {
-		return Streak{Text: fmt.Sprintf("✕ %d/%d", c.Fall, c.FallThreshold), Level: "warn",
+		return Streak{Text: fmt.Sprintf("✕ %d/%d", c.Fall, c.FallThreshold), Level: LevelWarn,
 			Caption: "failures before unhealthy",
 			Title:   fmt.Sprintf("%d of the %d failures in a row needed to turn unhealthy", c.Fall, c.FallThreshold)}
 	}
-	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: "error", Caption: "failures in a row",
+	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: LevelError, Caption: "failures in a row",
 		Title: fmt.Sprintf("Failed %d times in a row", c.Fall)}
 }
 
@@ -203,7 +190,7 @@ func (s SampleView) Latency() string {
 func buildPage(version string, groups []state.Group, events []state.Event, hist historyFunc, now time.Time) PageData {
 	page := PageData{
 		Version: version,
-		Overall: Badge{Level: "ok", Text: "All systems healthy"},
+		Overall: Badge{Level: LevelOK, Text: "All systems healthy"},
 		Events:  events,
 		Plans:   buildPlans(groups),
 	}
@@ -231,19 +218,19 @@ func buildPage(version string, groups []state.Group, events []state.Event, hist 
 			}
 		}
 
-		if gv.Status.rank() > page.Overall.rank() {
+		if gv.Status.Level.rank() > page.Overall.Level.rank() {
 			page.Overall.Level = gv.Status.Level
 		}
 	}
 
 	switch {
 	case len(groups) == 0:
-		page.Overall = Badge{Level: "unknown", Text: "Waiting for monitors to start"}
+		page.Overall = Badge{Level: LevelUnknown, Text: "Waiting for monitors to start"}
 	case page.Stats.Unhealthy > 0:
 		page.Overall.Text = fmt.Sprintf("%d of %d servers unhealthy", page.Stats.Unhealthy, page.Stats.Servers)
-	case page.Overall.Level == "warn":
+	case page.Overall.Level == LevelWarn:
 		page.Overall.Text = "Needs attention"
-	case page.Overall.Level == "unknown":
+	case page.Overall.Level == LevelUnknown:
 		page.Overall.Text = "Checking health"
 	}
 	return page
@@ -287,7 +274,7 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 		server := &Availability{}
 		for _, c := range sv.Checks {
 			server.add(c.Availability)
-			if c.Cert != nil && c.Cert.Level != "ok" {
+			if c.Cert != nil && c.Cert.Level != LevelOK {
 				gv.ExpiringCerts = append(gv.ExpiringCerts, ExpiringCert{Check: checkLabel(c.Check), Server: s.Name, Cert: *c.Cert})
 			}
 		}
@@ -300,8 +287,8 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 		group.add(sv.Availability)
 	}
 	gv.Availability = group.finish()
-	if len(gv.ExpiringCerts) > 0 && (gv.Status.Level == "ok" || gv.Status.Level == "unknown") {
-		gv.Status = Badge{Level: "warn", Text: "Certificate expiring"}
+	if len(gv.ExpiringCerts) > 0 && (gv.Status.Level == LevelOK || gv.Status.Level == LevelUnknown) {
+		gv.Status = Badge{Level: LevelWarn, Text: "Certificate expiring"}
 	}
 	return gv
 }
@@ -327,22 +314,22 @@ func groupStatus(g state.Group) Badge {
 
 	switch {
 	case unhealthy > 0:
-		return Badge{Level: "error", Text: fmt.Sprintf("%d unhealthy", unhealthy)}
+		return Badge{Level: LevelError, Text: fmt.Sprintf("%d unhealthy", unhealthy)}
 	case !g.HasResources:
-		return Badge{Level: "unknown", Text: "Starting"}
+		return Badge{Level: LevelUnknown, Text: "Starting"}
 	case g.PollError != "":
-		return Badge{Level: "warn", Text: "Polling failing"}
+		return Badge{Level: LevelWarn, Text: "Polling failing"}
 	case g.NotifyError != "":
-		return Badge{Level: "warn", Text: "Notifications failing"}
+		return Badge{Level: LevelWarn, Text: "Notifications failing"}
 	case len(g.PendingActions) > 0 && g.ReadOnly:
-		return Badge{Level: "warn", Text: "Out of place"}
+		return Badge{Level: LevelWarn, Text: "Out of place"}
 	case len(g.PendingActions) > 0:
-		return Badge{Level: "warn", Text: "Reassigning"}
+		return Badge{Level: LevelWarn, Text: "Reassigning"}
 	case unknown > 0:
-		return Badge{Level: "unknown", Text: "Checking"}
+		return Badge{Level: LevelUnknown, Text: "Checking"}
 	case len(g.Servers) == 0:
-		return Badge{Level: "warn", Text: "No servers"}
+		return Badge{Level: LevelWarn, Text: "No servers"}
 	default:
-		return Badge{Level: "ok", Text: "Healthy"}
+		return Badge{Level: LevelOK, Text: "Healthy"}
 	}
 }
