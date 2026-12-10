@@ -784,3 +784,48 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
     .g-bubble, .hist i, .g-chart-pt, .g-chart-fail, .mini-fail { animation: none; }
     .g-bubble { transition: none; }
 }
+
+/* ---- Highlights: what is hovered, and what just changed ---- */
+
+/* Hovering a node in the graph highlights its lines and the nodes at their other ends, and fades the rest. */
+.g-edge, .g-node { transition: opacity 150ms ease; }
+.graph[data-focus] .g-node:not(.g-lit) { opacity: 0.35; }
+.graph[data-focus] .g-edge:not(.g-lit) { opacity: 0.12; }
+.graph[data-focus] .g-edge.g-lit { opacity: 1; stroke-width: 2.5; }
+.graph[data-focus] .g-edge.g-default.g-lit { opacity: 0.8; stroke-width: 1.5; }
+
+/* A server that turns healthy or unhealthy glows once in its new color, in both views. */
+.server.glow { animation: glow-card 1.6s ease-out; }
+@keyframes glow-card {
+    from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lvl) 40%, transparent), 0 0 18px 2px color-mix(in srgb, var(--lvl) 30%, transparent); }
+    to { box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent; }
+}
+.g-server.glow .g-box { animation: glow-node 1.6s ease-out; }
+@keyframes glow-node {
+    from { filter: drop-shadow(0 0 6px var(--lvl)); stroke: var(--lvl); stroke-width: 2.5; }
+    to { filter: drop-shadow(0 0 0 transparent); }
+}
+
+/* New events slide in, tinted for a few seconds. */
+.event { border-radius: 4px; }
+.event.fresh { animation: event-in 350ms ease-out, event-tint 3s ease-out; }
+@keyframes event-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes event-tint { from { background: var(--lvl-bg, #f4f4f5); } }
+
+/* A number in the overview that changed is briefly highlighted. The padding is taken back, so nothing moves. */
+.stats strong { margin: 0 -0.15em; padding: 0 0.15em; border-radius: 3px; }
+.stats strong.bump { animation: bump 1.6s ease-out; }
+@keyframes bump { from { background: #fde68a; } }
+
+/* The large chart draws in from the left when the panel opens or its range changes, and dims while a range loads. */
+.large-chart { transition: opacity 200ms ease; }
+#panel-body[data-loading] .large-chart { opacity: 0.45; }
+#panel-body[data-draw] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes chart-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .g-edge, .g-node, .large-chart { transition: none; }
+    .server.glow, .g-server.glow .g-box, .stats strong.bump { animation: none; }
+    .event.fresh { animation: event-tint 3s ease-out; }
+    #panel-body[data-draw] .large-chart g[data-tip-name] { animation: none; }
+}

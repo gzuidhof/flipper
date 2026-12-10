@@ -118,6 +118,13 @@ type GraphEdge struct {
 	// Default is true for the thin line to a floating IP's default target (where it points when every server is
 	// healthy), drawn while it points elsewhere.
 	Default bool
+	// Ends are the nodes the line connects, see nodeID, so the page can highlight them together.
+	Ends string
+}
+
+// nodeID identifies a node in the graph on the page: "fip-<ID>", "server-<ID>" or "outside".
+func nodeID(kind, id string) string {
+	return kind + "-" + id
 }
 
 func buildGraph(gv GroupView) Graph {
@@ -251,27 +258,33 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 	type edge struct {
 		from      GraphBox
 		to        *GraphBox
+		ends      string
 		level     Level
 		pending   bool
 		isDefault bool
 	}
 	var edges []edge
 	for _, f := range g.FloatingIPs {
+		fip := nodeID("fip", f.ID)
+		toServer := func(i int) string { return fip + " " + nodeID("server", g.Servers[i].Server.ID) }
 		if i, ok := serverIndex[f.TargetID]; ok {
-			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: g.Servers[i].Level})
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
+				level: g.Servers[i].Level})
 		} else if f.TargetID != "" && g.Outside != nil {
-			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, level: LevelUnknown})
+			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, ends: fip + " outside", level: LevelUnknown})
 		}
 		if i, ok := serverIndex[f.DefaultTargetID]; ok && f.DefaultTargetID != f.TargetID &&
 			f.MovingTo != g.Servers[i].Server.Name {
-			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: LevelUnknown, isDefault: true})
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
+				level: LevelUnknown, isDefault: true})
 		}
 		if f.MovingTo == "" {
 			continue
 		}
 		for i := range g.Servers {
 			if g.Servers[i].Server.Name == f.MovingTo {
-				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: LevelWarn, pending: true})
+				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
+					level: LevelWarn, pending: true})
 				break
 			}
 		}
@@ -294,6 +307,7 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 				Level:   e.level,
 				Pending: e.pending,
 				Default: e.isDefault,
+				Ends:    e.ends,
 			}
 		}
 	}

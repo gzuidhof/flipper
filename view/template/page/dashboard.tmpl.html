@@ -65,7 +65,7 @@
 {{ define "dur" }}{{ if not .IsZero }}<time datetime="{{ template "iso" . }}" data-ago="dur">{{ ago . }}</time>{{ end }}{{ end }}
 
 {{ define "dashboard" }}
-<section class="overview lvl-{{ .Overall.Level }}">
+<section class="overview lvl-{{ .Overall.Level }}" data-unhealthy="{{ .Stats.Unhealthy }}">
     <div class="overall">
         <span class="dot"></span>
         <h2>{{ .Overall.Text }}</h2>
@@ -277,7 +277,7 @@
 {{ end }}
 
 {{ define "server" }}
-<article class="server lvl-{{ .Level }}" data-key="server-{{ .ID }}">
+<article class="server lvl-{{ .Level }}" data-key="server-{{ .ID }}" data-status-key="{{ .GroupID }}/{{ .ID }}">
     <div class="server-head">
         <span class="dot"></span>
         <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>
@@ -347,10 +347,10 @@
 {{ if or .FloatingIPs .Servers }}
 <div class="graph-scroll">
 <svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
-    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
+    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}" data-ends="{{ .Ends }}"></path>{{ end }}</g>
 
     {{ range .FloatingIPs }}
-    <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})">
+    <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})" data-node="fip-{{ .ID }}">
         <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
@@ -361,7 +361,7 @@
     {{ end }}
 
     {{ with .Outside }}
-    <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})">
+    <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})" data-node="outside">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <text class="g-title" x="14" y="19">Outside this group</text>
         <text class="g-sub" x="14" y="36">Flipper leaves these floating IPs alone</text>
@@ -369,8 +369,8 @@
     {{ end }}
 
     {{ range .Servers }}
-    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})"
-        data-open-server data-group="{{ .Server.GroupID }}" data-server="{{ .Server.ID }}" role="button" tabindex="0"
+    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})" data-node="server-{{ .Server.ID }}"
+        data-status-key="{{ .Server.GroupID }}/{{ .Server.ID }}" data-open-server data-group="{{ .Server.GroupID }}" data-server="{{ .Server.ID }}" role="button" tabindex="0"
         aria-label="Show details of {{ .Server.Name }}">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>

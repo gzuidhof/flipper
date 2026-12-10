@@ -312,7 +312,135 @@
         applyChartTime();
     });
 
-    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime(); };
+    const levelOf = (el) => (/\blvl-(\w+)/.exec(el.getAttribute("class") || "") || [])[1] || "unknown";
+
+    // Hovering a node in the graph highlights its lines and the nodes they connect it to. Live updates reset the
+    // classes, so the highlight is applied again after each.
+    let graphFocus = null; // {svg, node}: the hovered node's data-node, in its graph.
+    const applyGraphFocus = () => {
+        for (const svg of target.querySelectorAll("svg.graph")) {
+            const node = graphFocus && graphFocus.svg === svg ? graphFocus.node : null;
+            const lit = new Set(node ? [node] : []);
+            for (const edge of svg.querySelectorAll(".g-edge[data-ends]")) {
+                const ends = edge.dataset.ends.split(" ");
+                const on = ends.includes(node);
+                edge.classList.toggle("g-lit", on);
+                if (on) ends.forEach((end) => lit.add(end));
+            }
+            for (const n of svg.querySelectorAll(".g-node[data-node]")) n.classList.toggle("g-lit", lit.has(n.dataset.node));
+            svg.toggleAttribute("data-focus", lit.size > 0);
+        }
+    };
+    const setGraphFocus = (el) => {
+        const node = el && el.closest(".g-node[data-node]");
+        const next = node ? { svg: node.closest("svg.graph"), node: node.dataset.node } : null;
+        if (next?.svg === graphFocus?.svg && next?.node === graphFocus?.node) return;
+        graphFocus = next;
+        applyGraphFocus();
+    };
+    // Only for a mouse: a tap opens the panel, and would leave the highlight behind.
+    dash.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") setGraphFocus(e.target); });
+    dash.addEventListener("pointerout", (e) => { if (!e.relatedTarget) setGraphFocus(null); });
+    dash.addEventListener("focusin", (e) => setGraphFocus(e.target));
+    dash.addEventListener("focusout", (e) => { if (!dash.contains(e.relatedTarget)) setGraphFocus(null); });
+
+    // Short-lived highlights of what changed in a live update: a class on the elements matching a selector, until
+    // it expires. Live updates reset the classes, so they are added again after each; adding a class back in the
+    // same task doesn't restart its animation.
+    const marks = new Map(); // selector + " " + class -> {selector, cls, until}
+    const applyMarks = () => {
+        const now = Date.now();
+        for (const [key, m] of marks) {
+            const expired = m.until <= now;
+            if (expired) marks.delete(key);
+            for (const el of document.querySelectorAll(m.selector)) el.classList.toggle(m.cls, !expired);
+        }
+    };
+    const mark = (selector, cls, ms) => {
+        marks.set(selector + " " + cls, { selector, cls, until: Date.now() + ms });
+        setTimeout(applyMarks, ms + 50);
+    };
+    // What a live update may change, to compare with after it.
+    const snapshot = () => ({
+        levels: new Map([...target.querySelectorAll("[data-status-key]")].map((el) => [el.dataset.statusKey, levelOf(el)])),
+        events: new Set([...target.querySelectorAll(".event[data-key]")].map((el) => el.dataset.key)),
+        stats: [...target.querySelectorAll(".stats strong")].map((el) => el.textContent),
+    });
+    const noticeChanges = (before) => {
+        // A server that turns healthy or unhealthy glows, but not one that is checked for the first time.
+        for (const el of target.querySelectorAll("[data-status-key]")) {
+            const key = el.dataset.statusKey;
+            const was = before.levels.get(key);
+            const now = levelOf(el);
+            if (was && was !== "unknown" && was !== now && (now === "ok" || now === "error")) {
+                mark('[data-status-key="' + CSS.escape(key) + '"]', "glow", 1600);
+            }
+        }
+        for (const el of target.querySelectorAll(".event[data-key]")) {
+            if (!before.events.has(el.dataset.key)) mark('.event[data-key="' + CSS.escape(el.dataset.key) + '"]', "fresh", 3000);
+        }
+        target.querySelectorAll(".stats strong").forEach((el, i) => {
+            if (before.stats[i] !== undefined && before.stats[i] !== el.textContent) {
+                mark(".stats li:nth-child(" + (i + 1) + ") strong", "bump", 1600);
+            }
+        });
+    };
+
+    // The browser tab shows the overall status: the number of unhealthy servers in the title, and a colored dot
+    // on the icon.
+    const baseTitle = document.title;
+    const icon = document.querySelector('link[rel="icon"]');
+    let logo = null;
+    let iconLevel = null;
+    const drawIcon = async (level) => {
+        logo ||= new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = icon.dataset.base || icon.href;
+        });
+        icon.dataset.base ||= icon.href;
+        const color = { ok: "--ok", warn: "--warn", error: "--error" }[level];
+        if (!color) { icon.href = icon.dataset.base; return; }
+        try {
+            const img = await logo;
+            if (iconLevel !== level) return; // Changed again while loading.
+            const size = 64;
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            const scale = Math.min(size / img.width, size / img.height);
+            ctx.drawImage(img, (size - img.width * scale) / 2, (size - img.height * scale) / 2, img.width * scale, img.height * scale);
+            ctx.beginPath();
+            ctx.arc(size - 15, size - 15, 14, 0, 2 * Math.PI);
+            ctx.fillStyle = "#fff";
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(size - 15, size - 15, 10, 0, 2 * Math.PI);
+            ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(color).trim();
+            ctx.fill();
+            icon.href = canvas.toDataURL("image/png");
+        } catch {
+            // Keep the plain icon.
+        }
+    };
+    const applyTabStatus = () => {
+        const overview = target.querySelector(".overview");
+        if (!overview) return;
+        const unhealthy = Number(overview.dataset.unhealthy) || 0;
+        const title = unhealthy > 0 ? "(" + unhealthy + ") " + baseTitle : baseTitle;
+        if (document.title !== title) document.title = title;
+        const level = levelOf(overview);
+        if (icon && level !== iconLevel) {
+            iconLevel = level;
+            drawIcon(level);
+        }
+    };
+
+    const refresh = () => {
+        localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
+        applyGraphFocus(); applyMarks(); applyTabStatus();
+    };
     refresh();
     setInterval(tick, 1000);
 
@@ -470,25 +598,43 @@
     let opener = null;
     let loading = false;
     let reloadPanel = false;
+    // The chart draws in when the panel opens or its range changes. Restarting the animation needs a reflow.
+    let drawChart = false;
+    let drawTimer = 0;
+    const drawIn = () => {
+        panelBody.removeAttribute("data-draw");
+        void panelBody.offsetWidth;
+        panelBody.setAttribute("data-draw", "");
+        clearTimeout(drawTimer);
+        drawTimer = setTimeout(() => panelBody.removeAttribute("data-draw"), 800);
+    };
     const loadPanel = async () => {
         if (!openServer) return;
         if (loading) { reloadPanel = true; return; }
         loading = true;
         const wanted = openServer;
+        const range = chartRange;
         try {
             const res = await fetch("/dashboard/server?group=" + encodeURIComponent(wanted.group)
-                + "&server=" + encodeURIComponent(wanted.server) + "&range=" + encodeURIComponent(chartRange),
+                + "&server=" + encodeURIComponent(wanted.server) + "&range=" + encodeURIComponent(range),
             { cache: "no-store" });
             const html = res.ok ? await res.text()
                 : '<p class="muted">This server is no longer monitored.</p>';
             if (openServer === wanted) {
                 morphInto(panelBody, html);
+                // A reload that started before the range changed is not the chart that was asked for.
+                if (range === chartRange) panelBody.removeAttribute("data-loading");
+                if (drawChart && range === chartRange) {
+                    drawChart = false;
+                    drawIn();
+                }
                 refresh();
                 refreshTip();
             }
         } catch {
             // Keep what is shown, the next live update tries again.
         } finally {
+            if (!reloadPanel) panelBody.removeAttribute("data-loading");
             loading = false;
             if (reloadPanel) { reloadPanel = false; loadPanel(); }
         }
@@ -512,6 +658,7 @@
         opener = el || null;
         if (location.hash !== panelHash(server)) history.replaceState(null, "", panelHash(server));
         panelBody.innerHTML = '<p class="muted">Loading…</p>';
+        drawChart = true;
         panel.hidden = false;
         document.body.classList.add("panel-open");
         panel.querySelector(".panel-close").focus();
@@ -530,6 +677,10 @@
         if (e.target.closest("[data-close-panel]")) { closePanel(); return; }
         const range = e.target.closest("[data-chart-range]");
         if (range) {
+            if (range.dataset.chartRange !== chartRange) {
+                drawChart = true;
+                panelBody.setAttribute("data-loading", "");
+            }
             chartRange = range.dataset.chartRange;
             storage.set("flipper.chartRange", chartRange);
             loadPanel();
@@ -569,7 +720,9 @@
     es.addEventListener("open", () => setLive("on", "Live"));
     es.addEventListener("error", () => setLive("off", "Reconnecting…"));
     es.addEventListener("update", (e) => {
+        const before = snapshot();
         morphInto(target, e.data);
+        noticeChanges(before);
         refresh();
         refreshTip();
         loadPanel();
