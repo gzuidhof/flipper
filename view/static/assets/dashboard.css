@@ -465,7 +465,7 @@
 .event:first-child { border-top: none; }
 .ev-time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .ev-dot { align-self: start; width: 0.5em; height: 0.5em; margin-top: 0.45em; border-radius: 50%; background: var(--lvl); }
-.ev-body { min-width: 0; }
+.ev-body { min-width: 0; overflow-wrap: anywhere; } /* Long addresses in messages wrap. */
 .ev-group { margin-right: 0.4em; font-weight: 600; }
 .event.lvl-error .ev-msg, .event.lvl-warning .ev-msg { color: var(--lvl); }
 .ev-detail { color: var(--muted); }
@@ -721,6 +721,20 @@ body.panel-open { overflow: hidden; }
     .group-head { flex-direction: column; }
     .event { grid-template-columns: auto 1fr; }
     .ev-dot { display: none; }
+
+    /* The panel's result table: the streak column goes (the tooltips have it), summaries wrap. */
+    .results th:nth-child(4), .results td:nth-child(4) { display: none; }
+    .run-toggle { flex-wrap: wrap; }
+    .run-meta { white-space: normal; }
+
+    /* Plan diagrams keep a readable size and scroll sideways, like the graph. */
+    .plan-diagram { overflow-x: auto; }
+    .plan-svg { min-width: 560px; }
+
+    /* The large chart is scaled down a lot: larger axis labels keep them readable. */
+    .large-chart { overflow: visible; }
+    .large-chart .axis-label { font-size: 17px; }
+    .large-chart .axis-label[text-anchor="end"] { font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
