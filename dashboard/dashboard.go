@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,8 +61,17 @@ func (d *Dashboard) Hooks() monitor.Hooks {
 // RegisterRoutes registers the dashboard page, a JSON state endpoint and the live update stream.
 func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) {
 	page := template.Page[PageData](engine, "dashboard")
+	mux.HandleFunc("GET /{$}", d.handlePage(page))
+	mux.HandleFunc("GET /v1/state", d.handleState)
+	mux.HandleFunc("GET /v1/state/stream", func(w http.ResponseWriter, r *http.Request) {
+		d.stream(w, r, page)
+	})
+	mux.HandleFunc("GET /activity", d.handleActivity(template.Page[ActivityData](engine, "activity")))
+	mux.HandleFunc("GET /dashboard/server", d.handleServerDetail(template.Page[ServerDetail](engine, "dashboard")))
+}
 
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+func (d *Dashboard) handlePage(page template.PageTemplate[PageData]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.pageData(r.Context())
 		if err == nil {
 			err = template.RenderTemplateHTML(page, w, data)
@@ -69,32 +79,25 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 		if err != nil {
 			d.internalError(w, err)
 		}
-	})
+	}
+}
 
-	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, r *http.Request) {
-		groups, err := d.store.Groups(r.Context())
-		if err != nil {
-			d.internalError(w, err)
-			return
-		}
-		events, err := d.store.Events(r.Context(), 0, eventLimit)
-		if err != nil {
-			d.internalError(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"groups": groups, "events": events})
-	})
+// handleState serves the groups and the recent events as JSON.
+func (d *Dashboard) handleState(w http.ResponseWriter, r *http.Request) {
+	groups, events, err := d.load(r.Context())
+	if err != nil {
+		d.internalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]any{"groups": groups, "events": events})
+}
 
-	mux.HandleFunc("GET /v1/state/stream", func(w http.ResponseWriter, r *http.Request) {
-		d.stream(w, r, page)
-	})
-
-	// All activity, a page at a time.
-	activity := template.Page[ActivityData](engine, "activity")
-	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+// handleActivity serves all activity, a page at a time.
+func (d *Dashboard) handleActivity(activity template.PageTemplate[ActivityData]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.activityData(r)
 		var badRequest badRequestError
 		if errors.As(err, &badRequest) {
@@ -107,50 +110,54 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 		if err != nil {
 			d.internalError(w, err)
 		}
-	})
+	}
+}
 
-	// The details of a server, as an HTML fragment for the detail panel.
-	detail := template.Page[ServerDetail](engine, "dashboard")
-	mux.HandleFunc("GET /dashboard/server", func(w http.ResponseWriter, r *http.Request) {
-		groupID, serverID := r.URL.Query().Get("group"), r.URL.Query().Get("server")
+// handleServerDetail serves the details of a server as an HTML fragment for the detail panel.
+func (d *Dashboard) handleServerDetail(detail template.PageTemplate[ServerDetail]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
 		groups, err := d.store.Groups(r.Context())
 		if err != nil {
 			d.internalError(w, err)
 			return
 		}
-		for _, g := range groups {
-			if g.ID != groupID {
-				continue
-			}
-			rng := chartRanges[0]
-			for _, cr := range chartRanges {
-				if cr.Name == r.URL.Query().Get("range") {
-					rng = cr
-				}
-			}
-			data, ok := buildServerDetail(g, serverID, d.history(r.Context()), rng, time.Now())
-			if !ok {
-				break
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			if err := detail.ExecuteBlock(w, "server_detail", data); err != nil {
-				d.internalError(w, err)
-			}
+		i := slices.IndexFunc(groups, func(g state.Group) bool { return g.ID == q.Get("group") })
+		if i < 0 {
+			http.Error(w, "group not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, "server not found", http.StatusNotFound)
-	})
+		data, ok := buildServerDetail(groups[i], q.Get("server"), d.history(r.Context()),
+			chartRangeByName(q.Get("range")), time.Now())
+		if !ok {
+			http.Error(w, "server not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := detail.ExecuteBlock(w, "server_detail", data); err != nil {
+			d.internalError(w, err)
+		}
+	}
 }
 
-func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
+// load returns the groups and the recent events.
+func (d *Dashboard) load(ctx context.Context) ([]state.Group, []state.Event, error) {
 	groups, err := d.store.Groups(ctx)
 	if err != nil {
-		return PageData{}, fmt.Errorf("failed to load groups: %w", err)
+		return nil, nil, fmt.Errorf("failed to load groups: %w", err)
 	}
 	events, err := d.store.Events(ctx, 0, eventLimit)
 	if err != nil {
-		return PageData{}, fmt.Errorf("failed to load events: %w", err)
+		return nil, nil, fmt.Errorf("failed to load events: %w", err)
+	}
+	return groups, events, nil
+}
+
+func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
+	groups, events, err := d.load(ctx)
+	if err != nil {
+		return PageData{}, err
 	}
 	return buildPage(buildinfo.Version(), groups, events, d.history(ctx), time.Now()), nil
 }

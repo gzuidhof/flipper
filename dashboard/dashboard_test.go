@@ -230,6 +230,8 @@ func TestServerDetail(t *testing.T) {
 
 	status, _ = get("group=g&server=nope")
 	assert.Equal(t, http.StatusNotFound, status)
+	status, _ = get("group=nope&server=2")
+	assert.Equal(t, http.StatusNotFound, status)
 }
 
 func TestSmoothPathStaysWithinPoints(t *testing.T) {

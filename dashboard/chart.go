@@ -67,6 +67,16 @@ var chartRanges = []chartRange{
 	{"7d", 7 * 24 * time.Hour, time.Hour, "per hour"},
 }
 
+// chartRangeByName returns the chart range with the name, or the default range if there is none.
+func chartRangeByName(name string) chartRange {
+	for _, r := range chartRanges {
+		if r.Name == name {
+			return r
+		}
+	}
+	return chartRanges[0]
+}
+
 func newChartWindow(now time.Time, span, size time.Duration) chartWindow {
 	return chartWindow{Since: now.Add(-span), Until: now, Size: size}
 }
