@@ -134,7 +134,6 @@ func (g *Group) Start(ctx context.Context) error {
 	errChan := make(chan error, 16)
 
 	actionChan := make(chan HealthKeeperAction)
-	defer close(actionChan)
 
 	g.logger.DebugContext(ctx, "Starting resource watcher.")
 	go g.watcher.Start(ctx, updateChan, errChan)
@@ -147,12 +146,6 @@ func (g *Group) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case err := <-errChan:
-			if err == nil {
-				// This should not happen, but it seems like it can happen during a graceful shutdown?!
-				// Can anybody explain how this is possible?
-				// g.logger.InfoContext(ctx, "Received nil error from resources watcher.")
-				continue
-			}
 			// If this happens once or twice, it's not a big deal. It only means that if there were any changes
 			// to the resources being watched (servers, floating IPs) they would not be picked up.
 			g.logger.ErrorContext(ctx, "Error in resources watcher update.",

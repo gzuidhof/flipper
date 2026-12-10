@@ -105,15 +105,15 @@ func (w *ResourcesWatcher) performUpdate(
 	}
 	w.hooks.ResourcesPolled(w.cfg.ID, time.Now(), err)
 	if err != nil {
-		onError <- err
+		send(ctx, onError, err)
 		return seq
 	}
 	if forceSendUpdate || !cs.Empty() {
-		onChange <- ResourceUpdate{
+		send(ctx, onChange, ResourceUpdate{
 			Resources: r,
 			Changeset: cs,
 			Sequence:  seq,
-		}
+		})
 	}
 	return seq
 }
@@ -128,8 +128,6 @@ func (w *ResourcesWatcher) Start(ctx context.Context, onChange chan<- ResourceUp
 
 	ticker := time.NewTicker(w.cfg.PollIntervalOrDefault())
 	defer ticker.Stop()
-	defer close(onChange)
-	defer close(onError)
 
 	slog.DebugContext(ctx, "Watcher performing initial resources update.")
 	w.performUpdate(ctx, onChange, onError, false)

@@ -95,7 +95,6 @@ func (c *StatefulMulti[ResultType]) Start(
 	defer cancel()
 
 	recvUpdateChan := make(chan StatefulUpdate[ResultType], 16)
-	defer close(recvUpdateChan)
 
 	// Start the checks.
 	for _, check := range c.checks {
@@ -120,10 +119,9 @@ func (c *StatefulMulti[ResultType]) Start(
 				// mutate it locally.
 				updates: maps.Clone(c.lastUpdates),
 			}
-			if ctx.Err() != nil {
+			if !send(ctx, updateChan, update) {
 				return
 			}
-			updateChan <- update
 		}
 	}
 }

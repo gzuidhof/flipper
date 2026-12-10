@@ -124,7 +124,7 @@ func (h *HealthKeeper) updateResourceChanges(
 // Start monitoring the given resources, stopping anything it was watching before.
 // This function blocks until the context is cancelled.
 // It will send actions to the actionChan when it detects that an action is required to keep the resources healthy.
-// The caller is responsible for closing the actionChan.
+// It stops sending actions once the context is done.
 func (h *HealthKeeper) Start(
 	ctx context.Context,
 	resourceChanges <-chan ResourceUpdate,
@@ -224,10 +224,12 @@ func (h *HealthKeeper) Start(
 				slog.String("unhealthy_floating_ips", fmt.Sprintf("%+v", h.state.UnhealthyFloatingIPs())),
 			)
 
-			actionChan <- HealthKeeperAction{
+			if !send(ctx, actionChan, HealthKeeperAction{
 				State:             h.state,
 				Plan:              actionPlan,
 				ResourcesSequence: h.resourcesSequence,
+			}) {
+				return
 			}
 		}
 	}

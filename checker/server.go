@@ -67,13 +67,12 @@ func NewServerChecker(
 
 // Start periodic checks of the server's health, changing the server's status accordingly.
 // This function blocks until the context is cancelled.
-// The caller is responsible for closing the onUpdate channel.
+// It stops sending updates once the context is done.
 func (c *Server) Start(ctx context.Context, onUpdate chan<- ServerCheckUpdate) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	updateChan := make(chan StatefulMultiUpdate[check.HTTPCheckResult], 16)
-	defer close(updateChan)
 
 	lastState := resource.State{
 		Status: resource.StatusUnknown,
@@ -109,7 +108,9 @@ func (c *Server) Start(ctx context.Context, onUpdate chan<- ServerCheckUpdate) {
 				c.server.SetState(state)
 			}
 
-			onUpdate <- update
+			if !send(ctx, onUpdate, update) {
+				return
+			}
 		}
 	}
 }
