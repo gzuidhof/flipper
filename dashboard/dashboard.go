@@ -42,7 +42,7 @@ type Dashboard struct {
 
 // New creates a dashboard backed by the given store.
 func New(store state.Store, logger *slog.Logger) *Dashboard {
-	h := newHub()
+	h := newHub(minRenderInterval)
 	return &Dashboard{
 		store:    store,
 		hub:      h,
@@ -61,6 +61,13 @@ func (d *Dashboard) Hooks() monitor.Hooks {
 // RegisterRoutes registers the dashboard page, a JSON state endpoint and the live update stream.
 func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) {
 	page := template.Page[PageData](engine, "dashboard")
+	d.hub.setRender(func() ([]byte, error) {
+		data, err := d.renderUpdate(context.Background(), page)
+		if err != nil {
+			d.logger.Error("Dashboard failed to render.", slog.String("error", err.Error()))
+		}
+		return data, err
+	})
 	mux.HandleFunc("GET /{$}", d.handlePage(page))
 	mux.HandleFunc("GET /v1/state", d.handleState)
 	mux.HandleFunc("GET /v1/state/stream", func(w http.ResponseWriter, r *http.Request) {
@@ -162,8 +169,32 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	return buildPage(buildinfo.Version(), groups, events, d.history(ctx), time.Now()), nil
 }
 
+// renderUpdate renders the dashboard as an "update" event.
+func (d *Dashboard) renderUpdate(ctx context.Context, page template.PageTemplate[PageData]) ([]byte, error) {
+	data, err := d.pageData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := page.ExecuteBlock(&buf, "dashboard", data); err != nil {
+		return nil, fmt.Errorf("failed to render dashboard: %w", err)
+	}
+	return encodeEvent("update", buf.String()), nil
+}
+
+// encodeEvent encodes a server-sent event.
+func encodeEvent(event, data string) []byte {
+	var msg bytes.Buffer
+	msg.WriteString("event: " + event + "\n")
+	for line := range strings.SplitSeq(data, "\n") {
+		msg.WriteString("data: " + line + "\n")
+	}
+	msg.WriteString("\n")
+	return msg.Bytes()
+}
+
 // stream sends server-sent events: an "update" with the rendered dashboard on connect and after changes, and a
-// "check" for every health check result.
+// "check" for every health check result. The hub renders the updates once for all streams.
 func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template.PageTemplate[PageData]) {
 	ctx := r.Context()
 	rc := http.NewResponseController(w)
@@ -179,46 +210,31 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 	sub, unsubscribe := d.hub.subscribe()
 	defer unsubscribe()
 
-	writeEvent := func(event, data string) error {
-		var msg strings.Builder
-		msg.WriteString("event: " + event + "\n")
-		for line := range strings.SplitSeq(data, "\n") {
-			msg.WriteString("data: " + line + "\n")
-		}
-		msg.WriteString("\n")
-		if _, err := w.Write([]byte(msg.String())); err != nil {
+	write := func(data []byte) error {
+		if _, err := w.Write(data); err != nil {
 			return fmt.Errorf("failed to write event: %w", err)
 		}
 		return rc.Flush() //nolint:wrapcheck // Only logged.
 	}
 
-	buf := &bytes.Buffer{}
-	render := func() error {
-		buf.Reset()
-		data, err := d.pageData(ctx)
-		if err != nil {
-			return err
+	// The first update is the hub's latest frame if that is up to date, else this stream renders its own.
+	// Subscribing first means no change after this render is missed.
+	f, ok := d.hub.current()
+	if !ok {
+		f.at = time.Now()
+		var err error
+		if f.data, err = d.renderUpdate(ctx, page); err != nil {
+			d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
+			return
 		}
-		if err := page.ExecuteBlock(buf, "dashboard", data); err != nil {
-			return fmt.Errorf("failed to render dashboard: %w", err)
-		}
-		return writeEvent("update", buf.String())
 	}
-
-	if _, err := w.Write([]byte("retry: 3000\n\n")); err != nil {
+	if err := write(append([]byte("retry: 3000\n\n"), f.data...)); err != nil {
 		return
 	}
-	if err := render(); err != nil {
-		d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
-		return
-	}
-	lastRender := time.Now()
+	sent := f.at
 
 	keepalive := time.NewTicker(keepaliveInterval)
 	defer keepalive.Stop()
-
-	// renderDue fires when a pending render may be sent, nil if no render is pending.
-	var renderDue <-chan time.Time
 
 	for {
 		var err error
@@ -226,22 +242,17 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 		case <-ctx.Done():
 			return
 		case <-keepalive.C:
-			if _, err = w.Write([]byte(": keepalive\n\n")); err == nil {
-				err = rc.Flush()
-			}
+			err = write([]byte(": keepalive\n\n"))
 		case e := <-sub.checks:
 			// Check results are sent right away, so the page can show them as they happen.
 			data, _ := json.Marshal(newCheckMessage(e)) //nolint:errchkjson // Plain struct, can't fail.
-			err = writeEvent("check", string(data))
-		case <-sub.changes:
-			// Renders are throttled; changes until the render is due are included in it.
-			if renderDue == nil {
-				renderDue = time.After(max(0, minRenderInterval-time.Since(lastRender)))
+			err = write(encodeEvent("check", string(data)))
+		case <-sub.frames:
+			// Skip a frame older than what was sent, from a render that started before this stream's own.
+			if f := d.hub.latest(); f.at.After(sent) {
+				err = write(f.data)
+				sent = f.at
 			}
-		case <-renderDue:
-			renderDue = nil
-			err = render()
-			lastRender = time.Now()
 		}
 		if err != nil {
 			d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
