@@ -195,7 +195,10 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 			c.Rise, c.Fall = u.Rise, u.Fall
 			c.LastRun, c.LastDuration = u.Timestamp, u.Duration
 			c.StatusCode = u.ResultType.StatusCode
-			c.TLSNotAfter = u.ResultType.TLS.NotAfter
+			// Failed connections have no certificate, keep the one of the last connection that had one.
+			if u.ResultType.TLS.IsTLS {
+				c.TLSNotAfter = u.ResultType.TLS.NotAfter
+			}
 			c.LastError = ""
 			if u.ResultType.Error != nil {
 				c.LastError = u.ResultType.Error.Error()
@@ -251,6 +254,28 @@ func (r *Recorder) PlanComputed(groupID string, p plan.Plan) {
 	r.update(groupID, func(g *Group) []Event {
 		g.PendingActions = resolveActions(g, p)
 		return nil
+	})
+}
+
+// Notified records whether a notification could be sent. Only changes between failing and succeeding are logged
+// as events.
+func (r *Recorder) Notified(groupID string, err error) {
+	now := r.now()
+	r.update(groupID, func(g *Group) []Event {
+		if err != nil {
+			wasFailing := g.NotifyError != ""
+			g.NotifyError = err.Error()
+			if wasFailing {
+				return nil
+			}
+			g.NotifyErrorSince = now
+			return []Event{{Level: LevelWarning, Message: "Sending a notification failed.", Detail: err.Error()}}
+		}
+		if g.NotifyError == "" {
+			return nil
+		}
+		g.NotifyError, g.NotifyErrorSince = "", time.Time{}
+		return []Event{{Level: LevelSuccess, Message: "Notifications are sent again."}}
 	})
 }
 

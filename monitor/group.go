@@ -58,6 +58,14 @@ func (g *Group) setHooks(h Hooks) {
 	g.hooks = h
 	g.watcher.hooks = h
 	g.healthkeeper.hooks = h
+
+	// Report whether notifications could be sent.
+	notifier := g.notifier
+	if hooked, ok := notifier.(hookedNotifier); ok {
+		notifier = hooked.next
+	}
+	g.notifier = hookedNotifier{next: notifier, hooks: h, groupID: g.cfg.ID}
+	g.healthkeeper.notifier = g.notifier
 }
 
 func (g *Group) executePlan(ctx context.Context, logger *slog.Logger, state plan.State, actionPlan plan.Plan) error {
@@ -127,8 +135,8 @@ func (g *Group) Start(ctx context.Context) error {
 			" will be sent."
 	}
 
-	_ = g.notifier.Notify(ctx, msg)
 	g.hooks.GroupStarted(g.cfg)
+	_ = g.notifier.Notify(ctx, msg)
 
 	updateChan := make(chan ResourceUpdate, 16)
 	errChan := make(chan error, 16)

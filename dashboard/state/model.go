@@ -28,6 +28,11 @@ type Group struct {
 	// PollErrorSince is when polling started failing.
 	PollErrorSince time.Time `json:"poll_error_since,omitzero"`
 
+	// NotifyError is the error of the last notification the monitor tried to send, empty if it was sent.
+	NotifyError string `json:"notify_error,omitempty"`
+	// NotifyErrorSince is when sending notifications started failing.
+	NotifyErrorSince time.Time `json:"notify_error_since,omitzero"`
+
 	// HasResources is true once the resources were received at least once.
 	HasResources bool         `json:"has_resources"`
 	Servers      []Server     `json:"servers"`
@@ -94,7 +99,8 @@ type Check struct {
 	LastDuration time.Duration `json:"last_duration"`
 	LastError    string        `json:"last_error,omitempty"`
 	StatusCode   int           `json:"status_code,omitempty"`
-	TLSNotAfter  time.Time     `json:"tls_not_after,omitzero"`
+	// TLSNotAfter is when the certificate of the last TLS connection expires, zero if the check never used TLS.
+	TLSNotAfter time.Time `json:"tls_not_after,omitzero"`
 
 	// History is the most recent results, oldest first.
 	History []Sample `json:"history"`

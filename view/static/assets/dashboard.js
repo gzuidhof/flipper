@@ -299,7 +299,7 @@
         const button = e.target.closest("[data-copy]");
         if (!button) return;
         e.stopPropagation();
-        const ok = await copyText(button.dataset.copy);
+        const ok = await copyText(button.hasAttribute("data-copy-link") ? location.href : button.dataset.copy);
         // A live update resets the button's attributes, so the confirmation floats in the overlay.
         const r = button.getBoundingClientRect();
         const note = document.createElement("div");
@@ -341,9 +341,24 @@
             if (reloadPanel) { reloadPanel = false; loadPanel(); }
         }
     };
-    const openPanel = (el) => {
-        openServer = { group: el.dataset.group, server: el.dataset.server };
-        opener = el;
+    // The open panel is in the URL (#server/<group>/<server>), so it can be shared and survives a reload.
+    const panelHash = (s) => "#server/" + encodeURIComponent(s.group) + "/" + encodeURIComponent(s.server);
+    const serverFromHash = () => {
+        const m = /^#server\/([^/]+)\/([^/]+)$/.exec(location.hash);
+        if (!m) return null;
+        try {
+            return { group: decodeURIComponent(m[1]), server: decodeURIComponent(m[2]) };
+        } catch {
+            return null;
+        }
+    };
+    // openPanel opens the panel of a server ({group, server}). el is the element that opened it, if any, which
+    // gets the focus back when the panel closes.
+    const openPanel = (server, el) => {
+        if (openServer && openServer.group === server.group && openServer.server === server.server) return;
+        openServer = server;
+        opener = el || null;
+        if (location.hash !== panelHash(server)) history.replaceState(null, "", panelHash(server));
         panelBody.innerHTML = '<p class="muted">Loading…</p>';
         panel.hidden = false;
         document.body.classList.add("panel-open");
@@ -355,6 +370,7 @@
         openServer = null;
         panel.hidden = true;
         document.body.classList.remove("panel-open");
+        if (location.hash) history.replaceState(null, "", location.pathname + location.search);
         hideTip();
         if (opener && opener.isConnected) opener.focus();
     };
@@ -368,13 +384,25 @@
             return;
         }
         const el = e.target.closest("[data-open-server]");
-        if (el && !e.target.closest("a")) openPanel(el);
+        if (el && !e.target.closest("a")) openPanel({ group: el.dataset.group, server: el.dataset.server }, el);
     });
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") { closePanel(); return; }
         const el = e.target.closest && e.target.closest('[data-open-server][role="button"]');
-        if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPanel(el); }
+        if (el && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            openPanel({ group: el.dataset.group, server: el.dataset.server }, el);
+        }
     });
+
+    // Open the panel of a link, and follow changes to the address.
+    const followHash = () => {
+        const server = serverFromHash();
+        if (server) openPanel(server);
+        else closePanel();
+    };
+    window.addEventListener("hashchange", followHash);
+    if (serverFromHash()) followHash();
 
     if (!("EventSource" in window)) {
         setLive("off", "Live updates unavailable");

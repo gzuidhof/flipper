@@ -223,6 +223,13 @@
 .check-hist { width: 42%; }
 .checks .check-error td { padding-top: 0; border-top: none; color: var(--error); overflow-wrap: anywhere; }
 
+/* Availability and certificates: only colored when they need attention. */
+.availability { color: #18181b; font-weight: 600; }
+.availability.lvl-warn, .availability.lvl-error { color: var(--lvl); }
+.cert { padding: 0 0.35em; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 0.7rem; }
+.cert.lvl-warn, .cert.lvl-error { border-color: currentColor; background: var(--lvl-bg); color: var(--lvl); }
+.cert-text.lvl-warn, .cert-text.lvl-error { color: var(--lvl); font-weight: 600; }
+
 /* History bars: one per past result, newest on the right. Also used in the detail panel. */
 .hist { display: flex; justify-content: flex-end; gap: 1px; height: 1.1em; }
 .hist i { flex: 0 1 4px; min-width: 2px; border-radius: 1px; background: var(--ok); opacity: 0.75; }
@@ -446,10 +453,19 @@ body.panel-open { overflow: hidden; }
     box-shadow: -8px 0 30px rgba(0, 0, 0, 0.12);
     animation: panel-slide 180ms ease-out;
 }
+.panel-actions { position: sticky; top: 0; z-index: 1; float: right; display: flex; gap: 0.4em; }
+.panel-link {
+    height: 2em;
+    padding: 0 0.7em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: #fff;
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+.panel-link:hover { border-color: #000; }
 .panel-close {
-    position: sticky;
-    top: 0;
-    float: right;
     width: 2em;
     height: 2em;
     border: 1px solid var(--line);
@@ -463,7 +479,7 @@ body.panel-open { overflow: hidden; }
 @keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
 
 .detail h3 { margin: 1.5em 0 0.5em; font-size: 0.85rem; }
-.detail-head { display: flex; align-items: center; gap: 0.55em; padding-right: 2.5em; }
+.detail-head { display: flex; align-items: center; gap: 0.55em; padding-right: 8em; }
 .detail-head h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .detail-status { color: var(--lvl); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6em 1.2em; margin-top: 1em; font-size: 0.85rem; }

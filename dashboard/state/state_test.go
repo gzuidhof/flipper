@@ -232,3 +232,27 @@ func TestCheckHistoryRetention(t *testing.T) {
 	// The check that stopped reporting is dropped once its history is too old.
 	assert.NotContains(t, s.history, gone)
 }
+
+func TestRecorderNotified(t *testing.T) {
+	t.Parallel()
+	store := NewMemoryStore(0)
+	r := NewRecorder(store, slog.Default(), nil)
+	r.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "Group"})
+
+	r.Notified("g", nil)
+	r.Notified("g", errors.New("webhook 500"))
+	r.Notified("g", errors.New("webhook 500"))
+	groups, err := store.Groups(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "webhook 500", groups[0].NotifyError)
+	assert.False(t, groups[0].NotifyErrorSince.IsZero())
+
+	r.Notified("g", nil)
+	groups, err = store.Groups(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, groups[0].NotifyError)
+
+	// Only the start and end of the failures are logged.
+	assert.Equal(t, []string{"Started monitoring.", "Sending a notification failed.", "Notifications are sent again."},
+		messages(t, store))
+}

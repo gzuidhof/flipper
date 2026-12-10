@@ -61,6 +61,10 @@ type GroupView struct {
 	Outside []FloatingIPView
 	// Graph is the group drawn as a graph, only set for the page.
 	Graph Graph
+	// Availability is the share of check results that passed in the last 24 hours, nil without history.
+	Availability *Availability
+	// ExpiringCerts are the checks whose certificate expires within 14 days, or expired.
+	ExpiringCerts []ExpiringCert
 	// window is the period of time the group's charts show.
 	window chartWindow
 }
@@ -75,6 +79,8 @@ type ServerView struct {
 	Checks      []CheckView
 	// Mini is the small latency chart in the list view, nil if there are no results yet.
 	Mini *Chart
+	// Availability is the share of check results that passed in the last 24 hours, nil without history.
+	Availability *Availability
 }
 
 // FloatingIPView is a floating IP prepared for display.
@@ -104,6 +110,10 @@ type CheckView struct {
 	Buckets []state.Bucket
 	// Results are the recent results for the tooltips of the history bars and bubbles.
 	Results ResultsData
+	// Cert is the certificate of the check's last TLS connection, nil if it doesn't use TLS.
+	Cert *Cert
+	// Availability is the share of results that passed in the last 24 hours, nil without history.
+	Availability *Availability
 }
 
 // Streak is a check's current run of passes or failures, and how close it is to changing state.
@@ -140,9 +150,12 @@ func buildCheckView(groupID string, s state.Server, i int, c state.Check, hist h
 		cv.Samples = append(cv.Samples, SampleView{Sample: sample, Streak: sampleStreak(c, sample)})
 	}
 	cv.Results = buildResultsData(c)
+	key := state.CheckKey{GroupID: groupID, ServerID: s.ID, CheckID: c.ID}
 	if hist != nil {
-		cv.Buckets = hist(state.CheckKey{GroupID: groupID, ServerID: s.ID, CheckID: c.ID}, w.Since, w.Size)
+		cv.Buckets = hist(key, w.Since, w.Size)
 	}
+	cv.Cert = certFor(c, w.Until)
+	cv.Availability = availabilityFor(hist, key, w.Until)
 	return cv
 }
 
@@ -266,9 +279,33 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c, hist, w))
 		}
 		sv.Mini = buildChart(sv.Checks, miniChartArea, w)
+		server := &Availability{}
+		for _, c := range sv.Checks {
+			server.add(c.Availability)
+			if c.Cert != nil && c.Cert.Level != "ok" {
+				gv.ExpiringCerts = append(gv.ExpiringCerts, ExpiringCert{Check: checkLabel(c.Check), Server: s.Name, Cert: *c.Cert})
+			}
+		}
+		sv.Availability = server.finish()
 		gv.Servers = append(gv.Servers, sv)
 	}
+
+	group := &Availability{}
+	for _, sv := range gv.Servers {
+		group.add(sv.Availability)
+	}
+	gv.Availability = group.finish()
+	if len(gv.ExpiringCerts) > 0 && (gv.Status.Level == "ok" || gv.Status.Level == "unknown") {
+		gv.Status = Badge{Level: "warn", Text: "Certificate expiring"}
+	}
 	return gv
+}
+
+// ExpiringCert is a check whose certificate expires soon, or expired.
+type ExpiringCert struct {
+	Check  string
+	Server string
+	Cert   Cert
 }
 
 func groupStatus(g state.Group) Badge {
@@ -290,6 +327,8 @@ func groupStatus(g state.Group) Badge {
 		return Badge{Level: "unknown", Text: "Starting"}
 	case g.PollError != "":
 		return Badge{Level: "warn", Text: "Polling failing"}
+	case g.NotifyError != "":
+		return Badge{Level: "warn", Text: "Notifications failing"}
 	case len(g.PendingActions) > 0 && g.ReadOnly:
 		return Badge{Level: "warn", Text: "Out of place"}
 	case len(g.PendingActions) > 0:

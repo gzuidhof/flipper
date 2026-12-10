@@ -333,10 +333,11 @@ func TestRenderCharts(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	g := state.Group{
-		ID: "g", DisplayName: "Group", HasResources: true,
+		ID: "g", DisplayName: "Group", HasResources: true, NotifyError: "webhook 500", NotifyErrorSince: now,
 		Servers: []state.Server{{ID: "1", Name: "server-1", Status: "healthy", Checks: []state.Check{{
 			ID: "health__ipv4", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv4", State: "healthy",
-			History: []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy", Rise: 1}},
+			TLSNotAfter: now.Add(5 * 24 * time.Hour),
+			History:     []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy", Rise: 1}},
 		}}}},
 	}
 	hist := func(_ state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
@@ -364,6 +365,11 @@ func TestRenderCharts(t *testing.T) {
 	var results map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &results), text)
 	assert.Len(t, results["r"], 1)
+	// Certificates, availability and failing notifications.
+	assert.Contains(t, page.String(), `<span class="cert lvl-error"`)
+	assert.Contains(t, page.String(), "A certificate expires soon")
+	assert.Contains(t, page.String(), "Sending notifications is failing")
+	assert.Contains(t, page.String(), `title="5 of 6 checks passed">83.3%</strong> of checks passed in the last`)
 
 	detail, ok := buildServerDetail(g, "1", hist, chartRanges[2], now)
 	require.True(t, ok)
@@ -391,4 +397,48 @@ func TestResultsData(t *testing.T) {
 		[1767225600000,true,"2.0 ms",200,"healthy",4,0,-1],
 		[1767225600000,false,"",0,"healthy",0,1,0],
 		[1767225600000,false,"",0,"unhealthy",0,2,0]]}`, string(data))
+}
+
+func TestCertFor(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	cert := func(in time.Duration) *Cert { return certFor(state.Check{TLSNotAfter: now.Add(in)}, now) }
+
+	assert.Nil(t, certFor(state.Check{}, now))
+	assert.Equal(t, "ok", cert(30*24*time.Hour).Level)
+	assert.Equal(t, "cert 30d", cert(30*24*time.Hour).Label)
+	assert.Equal(t, "warn", cert(10*24*time.Hour).Level)
+	assert.Equal(t, "error", cert(3*24*time.Hour).Level)
+	assert.Contains(t, cert(3*24*time.Hour).Title, "in 3 days")
+	assert.Equal(t, "cert expired", cert(-time.Hour).Label)
+	assert.Equal(t, "error", cert(-time.Hour).Level)
+}
+
+func TestAvailability(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 30, 0, 0, time.UTC)
+	// of returns the availability of a check with one bucket of results starting at first.
+	of := func(passed, count int, first time.Time) *Availability {
+		hist := func(_ state.CheckKey, _ time.Time, size time.Duration) []state.Bucket {
+			if count == 0 {
+				return nil
+			}
+			return []state.Bucket{{Start: first.Truncate(size), Count: count, Failures: count - passed}}
+		}
+		return availabilityFor(hist, state.CheckKey{}, now)
+	}
+	long := now.Add(-25 * time.Hour)
+
+	assert.Nil(t, of(0, 0, long))
+	assert.Equal(t, "100%", of(10, 10, long).Percent)
+	// Rounded down, so it never shows 100% while something failed.
+	assert.Equal(t, "99.9%", of(9999, 10000, long).Percent)
+	assert.Equal(t, "ok", of(9999, 10000, long).Level)
+	assert.Equal(t, "warn", of(98, 100, long).Level)
+	assert.Equal(t, "error", of(94, 100, long).Level)
+	assert.Equal(t, "24h", of(10, 10, long).Span())
+
+	// A history shorter than a day starts at the minute of its first result.
+	assert.Equal(t, "2h 10m", of(10, 10, now.Add(-130*time.Minute)).Span())
+	assert.Equal(t, "10m", of(10, 10, now.Add(-10*time.Minute)).Span())
 }
