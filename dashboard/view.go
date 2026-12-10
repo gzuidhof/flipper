@@ -3,10 +3,10 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
-	"github.com/gzuidhof/flipper/dashboard/state"
 	"slices"
 	"time"
 
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/resource"
 )
 

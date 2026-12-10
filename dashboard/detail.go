@@ -2,9 +2,10 @@ package dashboard
 
 import (
 	"cmp"
-	"github.com/gzuidhof/flipper/dashboard/state"
 	"slices"
 	"time"
+
+	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
 // ServerDetail is everything the detail panel of a server shows.

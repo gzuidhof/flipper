@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/gzuidhof/flipper/dashboard/state"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gzuidhof/flipper/buildinfo"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/monitor"
 	"github.com/gzuidhof/flipper/view/template"
 )

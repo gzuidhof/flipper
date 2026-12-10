@@ -3,9 +3,10 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
-	"github.com/gzuidhof/flipper/dashboard/state"
 	"math"
 	"slices"
+
+	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
 // Graph layout, in SVG user units. The SVG scales to the width of the page.
