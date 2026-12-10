@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,13 +240,13 @@ func TestHistoryBubbles(t *testing.T) {
 
 func TestBuildChart(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, buildChart([]CheckView{{}}, 0))
+	assert.Nil(t, buildNodeChart([]CheckView{{}}, 0))
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	sample := func(sec int, ok bool, d time.Duration) SampleView {
 		return SampleView{Sample: Sample{At: start.Add(time.Duration(sec) * time.Second), OK: ok, Duration: d}}
 	}
-	chart := buildChart([]CheckView{
+	chart := buildNodeChart([]CheckView{
 		{Samples: []SampleView{sample(0, true, 3*time.Millisecond), sample(30, false, time.Second)}},
 		{Samples: []SampleView{sample(60, true, 4*time.Millisecond)}},
 	}, 100)
@@ -256,8 +257,8 @@ func TestBuildChart(t *testing.T) {
 
 	first := chart.Series[0].Samples
 	assert.InDelta(t, float64(chart.X), first[0].CX, 0.01)
-	assert.InDelta(t, float64(chart.Y), first[1].CY, 0.01)         // Failures are drawn at the top.
-	assert.Equal(t, 1, strings.Count(chart.Series[0].Points, ",")) // Only the pass is on the line.
+	assert.InDelta(t, float64(chart.Y), first[1].CY, 0.01) // Failures are drawn at the top.
+	assert.NotContains(t, chart.Series[0].Line, "C")       // Only the pass is on the line.
 	assert.InDelta(t, float64(chart.X+chart.W), chart.Series[1].Samples[0].CX, 0.01)
 }
 
@@ -276,4 +277,57 @@ func TestStreak(t *testing.T) {
 	assert.Equal(t, "Failure 2 of 3 before turning unhealthy",
 		sampleStreak(failing, Sample{OK: false, Fall: 2, State: "healthy"}))
 	assert.Equal(t, "Pass 5 in a row", sampleStreak(failing, Sample{OK: true, Rise: 5, State: "healthy"}))
+}
+
+func TestServerDetail(t *testing.T) {
+	t.Parallel()
+	d := New(NewMemoryStore(0), slog.Default())
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock"})
+	d.recorder.StateUpdated("g", testState("2"))
+	d.recorder.PlanComputed("g", plan.Plan{Actions: []plan.ReassignFloatingIPAction{{FloatingIPID: "100", ServerID: "1"}}})
+
+	mux := http.NewServeMux()
+	d.RegisterRoutes(mux, template.NewEmbedded())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	get := func(query string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/dashboard/server?" + query) //nolint:noctx // Test.
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(body)
+	}
+
+	status, body := get("group=g&server=2")
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, "server-2")
+	assert.Contains(t, body, "10.0.0.2")
+	assert.Contains(t, body, "Moving away from this server")
+	assert.NotContains(t, body, "<html")
+
+	status, _ = get("group=g&server=nope")
+	assert.Equal(t, http.StatusNotFound, status)
+}
+
+func TestSmoothPathStaysWithinPoints(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, smoothPath(nil))
+	assert.Equal(t, "M0.0 5.0", smoothPath([]point{{0, 5}}))
+
+	// A spike: the curve must not dip below the baseline (y=10) or rise above the peak (y=0) around it.
+	pts := []point{{0, 10}, {10, 10}, {20, 0}, {30, 10}, {40, 10}}
+	path := smoothPath(pts)
+	var nums []float64
+	for _, f := range strings.FieldsFunc(path, func(r rune) bool { return r == ' ' || r == 'M' || r == 'C' }) {
+		v, err := strconv.ParseFloat(f, 64)
+		require.NoError(t, err)
+		nums = append(nums, v)
+	}
+	for i := 1; i < len(nums); i += 2 { // Every y coordinate, including control points.
+		assert.GreaterOrEqual(t, nums[i], 0.0, path)
+		assert.LessOrEqual(t, nums[i], 10.0, path)
+	}
 }

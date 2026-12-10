@@ -107,6 +107,7 @@ func (r *Recorder) GroupStarted(cfg cfgmodel.GroupConfig) {
 			Port:        c.PortOrDefault(),
 			Path:        c.Path,
 			Interval:    c.IntervalOrDefault(),
+			Timeout:     c.TimeoutOrDefault(),
 			Rise:        c.RiseOrDefault(),
 			Fall:        c.FallOrDefault(),
 		})

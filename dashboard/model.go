@@ -47,6 +47,7 @@ type CheckConfig struct {
 	Port        uint          `json:"port"`
 	Path        string        `json:"path"`
 	Interval    time.Duration `json:"interval"`
+	Timeout     time.Duration `json:"timeout"`
 	Rise        uint64        `json:"rise"`
 	Fall        uint64        `json:"fall"`
 }

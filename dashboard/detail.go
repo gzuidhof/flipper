@@ -1,0 +1,71 @@
+package dashboard
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// ServerDetail is everything the detail panel of a server shows.
+type ServerDetail struct {
+	GroupID   string
+	GroupName string
+	ReadOnly  bool
+	Server    ServerView
+	Chart     *Chart
+	Checks    []CheckDetail
+	// Incoming and Outgoing are pending moves of floating IPs to and away from the server.
+	Incoming []Action
+	Outgoing []Action
+	// Results are the recent results of all checks, newest first.
+	Results []ResultRow
+}
+
+// CheckDetail is a check with its configuration.
+type CheckDetail struct {
+	CheckView
+	// Config is nil if the check's configuration is not known.
+	Config *CheckConfig
+}
+
+// ResultRow is a past check result in the detail panel.
+type ResultRow struct {
+	SampleView
+	Check string
+	Color string
+}
+
+// buildServerDetail returns the details of a server in a group, and false if the server is not in the group.
+func buildServerDetail(g Group, serverID string, now time.Time) (ServerDetail, bool) {
+	gv := buildGroupView(g)
+	idx := slices.IndexFunc(gv.Servers, func(s ServerView) bool { return s.ID == serverID })
+	if idx < 0 {
+		return ServerDetail{}, false
+	}
+	sv := gv.Servers[idx]
+
+	d := ServerDetail{
+		GroupID:   g.ID,
+		GroupName: g.DisplayName,
+		ReadOnly:  g.ReadOnly,
+		Server:    sv,
+		Chart:     buildChart(sv.Checks, largeChartArea, now),
+	}
+	for _, c := range sv.Checks {
+		d.Checks = append(d.Checks, CheckDetail{CheckView: c, Config: g.checkConfig(c.ConfigID)})
+		for _, s := range c.Samples {
+			d.Results = append(d.Results, ResultRow{SampleView: s, Check: checkLabel(c.Check), Color: c.Color})
+		}
+	}
+	slices.SortStableFunc(d.Results, func(a, b ResultRow) int { return cmp.Compare(b.At.UnixNano(), a.At.UnixNano()) })
+
+	for _, a := range g.PendingActions {
+		switch {
+		case a.ServerID == serverID:
+			d.Incoming = append(d.Incoming, a)
+		case a.FromServerID == serverID:
+			d.Outgoing = append(d.Outgoing, a)
+		}
+	}
+	return d, true
+}

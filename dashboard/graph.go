@@ -170,7 +170,7 @@ func buildGraph(gv GroupView) Graph {
 			})
 		}
 		height := headHeight + len(s.Checks)*checkRowHeight
-		if chart := buildChart(s.Checks, height+6); chart != nil {
+		if chart := buildNodeChart(s.Checks, height+6); chart != nil {
 			node.Chart = chart
 			height = chart.Y + chart.H + 6
 		}

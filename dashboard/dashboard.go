@@ -88,6 +88,33 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 	mux.HandleFunc("GET /v1/state/stream", func(w http.ResponseWriter, r *http.Request) {
 		d.stream(w, r, page)
 	})
+
+	// The details of a server, as an HTML fragment for the detail panel.
+	detail := template.Page[ServerDetail](engine, "dashboard")
+	mux.HandleFunc("GET /dashboard/server", func(w http.ResponseWriter, r *http.Request) {
+		groupID, serverID := r.URL.Query().Get("group"), r.URL.Query().Get("server")
+		groups, err := d.store.Groups(r.Context())
+		if err != nil {
+			d.internalError(w, err)
+			return
+		}
+		for _, g := range groups {
+			if g.ID != groupID {
+				continue
+			}
+			data, ok := buildServerDetail(g, serverID, time.Now())
+			if !ok {
+				break
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			if err := detail.ExecuteBlock(w, "server_detail", data); err != nil {
+				d.internalError(w, err)
+			}
+			return
+		}
+		http.Error(w, "server not found", http.StatusNotFound)
+	})
 }
 
 func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {

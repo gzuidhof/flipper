@@ -62,8 +62,11 @@ type GroupView struct {
 // ServerView is a server prepared for display, with the floating IPs that point at it.
 type ServerView struct {
 	Server
+	GroupID     string
 	FloatingIPs []FloatingIPView
 	Checks      []CheckView
+	// Mini is the small latency chart in the list view, nil if there are no results yet.
+	Mini *Chart
 }
 
 // FloatingIPView is a floating IP prepared for display.
@@ -231,10 +234,11 @@ func buildGroupView(g Group) GroupView {
 	}
 
 	for _, s := range g.Servers {
-		sv := ServerView{Server: s, FloatingIPs: byServer[s.ID]}
+		sv := ServerView{Server: s, GroupID: g.ID, FloatingIPs: byServer[s.ID]}
 		for i, c := range s.Checks {
 			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c))
 		}
+		sv.Mini = buildChart(sv.Checks, miniChartArea, time.Time{})
 		gv.Servers = append(gv.Servers, sv)
 	}
 	gv.Graph = buildGraph(gv)

@@ -7,22 +7,27 @@
 <noscript><meta http-equiv="refresh" content="10" /></noscript>
 {{ end }}
 
+{{ define "header_extra" }}
+<span id="live" class="live" data-state="connecting" role="status">
+    <span class="live-dot"></span><span class="live-text">Connecting…</span>
+</span>
+<div class="mode" role="group" aria-label="View">
+    <button type="button" data-set-mode="list" aria-pressed="true">List</button>
+    <button type="button" data-set-mode="graph" aria-pressed="false">Graph</button>
+</div>
+{{ end }}
+
 {{ define "content" }}
 <div class="dash" data-mode="list" data-activity="collapsed">
-    <div class="dash-bar">
-        <span id="live" class="live" data-state="connecting">
-            <span class="live-dot"></span><span class="live-text">Connecting…</span>
-        </span>
-        <div class="dash-bar-right">
-            <div class="mode" role="group" aria-label="View">
-                <button type="button" data-set-mode="list" aria-pressed="true">List</button>
-                <button type="button" data-set-mode="graph" aria-pressed="false">Graph</button>
-            </div>
-            <span class="muted">Flipper {{ .Version }} · <a href="/v1/state">JSON</a></span>
-        </div>
-    </div>
     <div id="dashboard">{{ template "dashboard" . }}</div>
     <div id="pings" aria-hidden="true"></div>
+    <div id="panel" class="panel" hidden>
+        <div class="panel-backdrop" data-close-panel></div>
+        <aside class="panel-sheet" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+            <button type="button" class="panel-close" data-close-panel aria-label="Close details">✕</button>
+            <div id="panel-body"></div>
+        </aside>
+    </div>
 </div>
 <script>
 (() => {
@@ -30,6 +35,10 @@
     const live = document.getElementById("live");
     const target = document.getElementById("dashboard");
     const pings = document.getElementById("pings");
+    const panel = document.getElementById("panel");
+    const panelBody = document.getElementById("panel-body");
+    // The dashboard and the detail panel are both updated live.
+    const roots = [target, panelBody];
     const storage = {
         get(key) { try { return localStorage.getItem(key); } catch { return null; } },
         set(key, value) { try { localStorage.setItem(key, value); } catch { /* Not available. */ } },
@@ -39,13 +48,13 @@
     const setMode = (mode) => {
         dash.dataset.mode = mode;
         pings.replaceChildren(); // They are placed for the other view.
-        for (const b of dash.querySelectorAll("[data-set-mode]")) {
+        for (const b of document.querySelectorAll("[data-set-mode]")) {
             b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
         }
         storage.set("flipper.mode", mode);
     };
     setMode(storage.get("flipper.mode") === "graph" ? "graph" : "list");
-    dash.addEventListener("click", (e) => {
+    document.addEventListener("click", (e) => {
         const mode = e.target.closest("[data-set-mode]");
         if (mode) setMode(mode.dataset.setMode);
         if (e.target.closest("[data-toggle-activity]")) {
@@ -66,14 +75,14 @@
     };
     const tick = () => {
         const now = Date.now();
-        for (const el of target.querySelectorAll("time[data-ago]")) {
+        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[data-ago]")])) {
             const s = Math.max(0, Math.round((now - Date.parse(el.dateTime)) / 1000));
             el.textContent = el.dataset.ago === "dur" ? fmtDur(s) : s < 3 ? "just now" : fmtDur(s) + " ago";
         }
     };
     const localize = () => {
         const today = new Date().toDateString();
-        for (const el of target.querySelectorAll("time[datetime]")) {
+        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[datetime]")])) {
             const d = new Date(el.dateTime);
             el.title = d.toLocaleString();
             if (el.hasAttribute("data-clock")) {
@@ -90,7 +99,8 @@
     // A check result pings the check's dot. Pings are drawn in an overlay outside #dashboard, so a live update
     // replacing the dashboard doesn't cut them short.
     const ping = (check) => {
-        for (const el of target.querySelectorAll('[data-check="' + CSS.escape(check.key) + '"]')) {
+        const scope = panel.hidden ? target : panelBody;
+        for (const el of scope.querySelectorAll('[data-check="' + CSS.escape(check.key) + '"]')) {
             const r = el.getBoundingClientRect();
             if (!r.width) continue; // In the hidden view.
             const p = document.createElement("div");
@@ -144,11 +154,11 @@
         tip.style.top = top + "px";
     };
     const hideTip = () => { tip.hidden = true; };
-    target.addEventListener("pointerover", (e) => {
+    dash.addEventListener("pointerover", (e) => {
         const el = e.target.closest("[data-tip]");
         if (el) showTip(el);
     });
-    target.addEventListener("pointerout", (e) => {
+    dash.addEventListener("pointerout", (e) => {
         if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest("[data-tip]")) hideTip();
     });
     document.addEventListener("pointermove", (e) => { pointer = [e.clientX, e.clientY]; }, { passive: true });
@@ -159,6 +169,61 @@
         const el = under && under.closest("[data-tip]");
         if (el) showTip(el); else hideTip();
     };
+
+    // Detail panel of a server. Its content is fetched when it opens, and again on every live update.
+    let openServer = null;
+    let opener = null;
+    let loading = false;
+    let reloadPanel = false;
+    const loadPanel = async () => {
+        if (!openServer) return;
+        if (loading) { reloadPanel = true; return; }
+        loading = true;
+        const wanted = openServer;
+        try {
+            const res = await fetch("/dashboard/server?group=" + encodeURIComponent(wanted.group)
+                + "&server=" + encodeURIComponent(wanted.server), { cache: "no-store" });
+            const html = res.ok ? await res.text()
+                : '<p class="muted">This server is no longer monitored.</p>';
+            if (openServer === wanted) {
+                panelBody.innerHTML = html;
+                refresh();
+                refreshTip();
+            }
+        } catch {
+            // Keep what is shown, the next live update tries again.
+        } finally {
+            loading = false;
+            if (reloadPanel) { reloadPanel = false; loadPanel(); }
+        }
+    };
+    const openPanel = (el) => {
+        openServer = { group: el.dataset.group, server: el.dataset.server };
+        opener = el;
+        panelBody.innerHTML = '<p class="muted">Loading…</p>';
+        panel.hidden = false;
+        document.body.classList.add("panel-open");
+        panel.querySelector(".panel-close").focus();
+        loadPanel();
+    };
+    const closePanel = () => {
+        if (!openServer) return;
+        openServer = null;
+        panel.hidden = true;
+        document.body.classList.remove("panel-open");
+        hideTip();
+        if (opener && opener.isConnected) opener.focus();
+    };
+    dash.addEventListener("click", (e) => {
+        if (e.target.closest("[data-close-panel]")) { closePanel(); return; }
+        const el = e.target.closest("[data-open-server]");
+        if (el && !e.target.closest("a")) openPanel(el);
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { closePanel(); return; }
+        const el = e.target.closest && e.target.closest('[data-open-server][role="button"]');
+        if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPanel(el); }
+    });
 
     if (!("EventSource" in window)) {
         setLive("off", "Live updates unavailable");
@@ -171,6 +236,7 @@
         target.innerHTML = e.data;
         refresh();
         refreshTip();
+        loadPanel();
         setLive("on", "Live");
     });
     es.addEventListener("check", (e) => {
@@ -348,6 +414,20 @@
     {{ else }}
     <p class="muted small-text">Waiting for health checks…</p>
     {{ end }}
+    {{ with .Mini }}
+    <button type="button" class="mini-chart" data-open-server data-group="{{ $.GroupID }}" data-server="{{ $.ID }}"
+        aria-label="Show details and latency of {{ $.Name }}">
+        <span class="mini-chart-head"><span>Latency · {{ .MaxLabel }} top · last {{ .SpanLabel }}</span><span class="mini-chart-more">Details →</span></span>
+        <svg class="mini-svg" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
+            <line class="mini-axis" x1="0" y1="{{ add .Y .H }}" x2="300" y2="{{ add .Y .H }}"></line>
+            {{ range .Series }}
+            {{ if .Area }}<path class="mini-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+            {{ if .Line }}<path class="mini-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+            {{ range .Samples }}{{ if not .OK }}<line class="mini-fail" x1="{{ printf "%.1f" .CX }}" y1="0" x2="{{ printf "%.1f" .CX }}" y2="7"></line>{{ end }}{{ end }}
+            {{ end }}
+        </svg>
+    </button>
+    {{ end }}
 </article>
 {{ end }}
 
@@ -378,7 +458,9 @@
     {{ end }}
 
     {{ range .Servers }}
-    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})">
+    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})"
+        data-open-server data-group="{{ .Server.GroupID }}" data-server="{{ .Server.ID }}" role="button" tabindex="0"
+        aria-label="Show details of {{ .Server.Name }}">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
         <circle class="g-dot" cx="18" cy="23" r="5"></circle>
@@ -410,7 +492,8 @@
             <line class="g-chart-axis" x1="{{ .X }}" y1="{{ add .Y .H }}" x2="{{ add .X .W }}" y2="{{ add .Y .H }}"></line>
             {{ range .Series }}
             <g data-tip-name="{{ .TipName }}">
-                {{ if .Points }}<polyline class="g-chart-line" points="{{ .Points }}" stroke="{{ .Color }}"></polyline>{{ end }}
+                {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
                 {{ $color := .Color }}
                 {{ range .Samples }}<circle class="g-chart-pt{{ if not .OK }} g-chart-pt-bad{{ end }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="1.8" fill="{{ $color }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></circle>{{ end }}
             </g>
@@ -428,4 +511,107 @@
 {{ else }}
 <p class="muted">Nothing to draw yet.</p>
 {{ end }}
+{{ end }}
+
+
+{{ define "swatch" }}<svg class="swatch" viewBox="0 0 14 6" aria-hidden="true"><line x1="1" y1="3" x2="13" y2="3" stroke="{{ . }}"></line></svg>{{ end }}
+
+{{ define "server_detail" }}
+<div class="detail lvl-{{ template "lvl" .Server.Status }}">
+    <div class="detail-head">
+        <span class="dot"></span>
+        <h2 id="panel-title">{{ if .Server.URL }}<a href="{{ .Server.URL }}">{{ .Server.Name }}</a>{{ else }}{{ .Server.Name }}{{ end }}</h2>
+    </div>
+    <p class="meta">
+        <strong class="detail-status">{{ .Server.Status }}</strong>{{ if not .Server.StatusSince.IsZero }} for {{ template "dur" .Server.StatusSince }}{{ end }}
+        · {{ .GroupName }}{{ if .ReadOnly }} (read-only){{ end }}
+    </p>
+
+    <dl class="facts">
+        <div><dt>Location</dt><dd>{{ .Server.Location }} / {{ .Server.NetworkZone }}</dd></div>
+        <div><dt>Resource index</dt><dd>{{ if ge .Server.ResourceIndex 0 }}{{ .Server.ResourceIndex }}{{ else }}none{{ end }}</dd></div>
+        {{ with .Server.IPv4 }}<div><dt>IPv4</dt><dd class="mono">{{ . }}</dd></div>{{ end }}
+        {{ with .Server.IPv6 }}<div><dt>IPv6</dt><dd class="mono">{{ . }}</dd></div>{{ end }}
+        <div><dt>ID</dt><dd class="mono">{{ .Server.ID }}</dd></div>
+    </dl>
+
+    <h3>Floating IPs</h3>
+    <div class="chips">{{ range .Server.FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">None point at this server.</span>{{ end }}</div>
+    {{ if .Incoming }}
+    <div class="callout lvl-warn"><strong>Moving to this server{{ if .ReadOnly }} (if the group weren't read-only){{ end }}</strong>
+        <ul>{{ range .Incoming }}<li class="mono">{{ .String }}</li>{{ end }}</ul></div>
+    {{ end }}
+    {{ if .Outgoing }}
+    <div class="callout lvl-warn"><strong>Moving away from this server{{ if .ReadOnly }} (if the group weren't read-only){{ end }}</strong>
+        <ul>{{ range .Outgoing }}<li class="mono">{{ .String }}</li>{{ end }}</ul></div>
+    {{ end }}
+
+    <h3>Latency</h3>
+    {{ with .Chart }}
+    {{ $c := . }}
+    <svg class="large-chart" viewBox="0 0 560 206" role="img" aria-label="Latency of the health checks over the last {{ .SpanLabel }}">
+        {{ range .YTicks }}
+        <line class="g-chart-grid" x1="{{ $c.X }}" y1="{{ printf "%.1f" .Pos }}" x2="{{ add $c.X $c.W }}" y2="{{ printf "%.1f" .Pos }}"></line>
+        <text class="axis-label" x="{{ sub $c.X 8 }}" y="{{ add .Pos 4 }}" text-anchor="end">{{ .Label }}</text>
+        {{ end }}
+        {{ range .XTicks }}
+        <text class="axis-label" x="{{ printf "%.1f" .Pos }}" y="{{ add $c.Y $c.H 18 }}" text-anchor="middle">{{ .Label }}</text>
+        {{ end }}
+        {{ range .Series }}
+        <g data-tip-name="{{ .TipName }}">
+            {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+            {{ $color := .Color }}
+            {{ range .Samples }}<circle class="g-chart-pt{{ if not .OK }} g-chart-pt-bad{{ end }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="3" fill="{{ $color }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></circle>{{ end }}
+        </g>
+        {{ end }}
+    </svg>
+    <p class="legend">
+        {{ range .Series }}<span>{{ template "swatch" .Color }} {{ .Label }}</span>{{ end }}
+        <span class="muted">Failures are marked in red along the top.</span>
+    </p>
+    {{ else }}
+    <p class="muted">No results yet.</p>
+    {{ end }}
+
+    <h3>Checks</h3>
+    {{ range .Checks }}
+    <div class="detail-check lvl-{{ template "lvl" .State }}">
+        <div class="detail-check-head">
+            {{ template "swatch" .Color }}
+            <span class="dot" data-check="{{ .Key }}"></span>
+            <strong>{{ .DisplayName }}</strong>{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}
+            <span class="detail-check-state">{{ .State }}</span>
+            {{ if .Streak.Text }}<span class="detail-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</span>{{ end }}
+        </div>
+        <p class="meta">
+            Last run {{ template "ago" .LastRun }}{{ with .Latency }}, took {{ . }}{{ end }}{{ if .StatusCode }}, HTTP {{ .StatusCode }}{{ end }}
+            {{ if .Streak.Title }}· {{ .Streak.Title }}{{ end }}
+        </p>
+        {{ with .Config }}
+        <p class="meta"><span class="mono">{{ .Method }} {{ .Type }}://{{ if .Host }}{{ .Host }}{{ else }}&lt;server IP&gt;{{ end }}:{{ .Port }}{{ .Path }}</span></p>
+        <p class="meta">Every {{ .Interval }} with a {{ .Timeout }} timeout. Turns healthy after {{ .Rise }} {{ if eq .Rise 1 }}pass{{ else }}passes{{ end }} in a row, unhealthy after {{ .Fall }} {{ if eq .Fall 1 }}failure{{ else }}failures{{ end }} in a row.</p>
+        {{ end }}
+        {{ if .LastError }}<pre class="text-error">{{ .LastError }}</pre>{{ end }}
+        <span class="hist detail-hist" data-tip-name="{{ .TipName }}">{{ range .Samples }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></i>{{ end }}</span>
+    </div>
+    {{ end }}
+
+    {{ if .Results }}
+    <h3>Recent results</h3>
+    <table class="results">
+        <thead><tr><th>Time</th><th>Check</th><th>Result</th><th>Run</th></tr></thead>
+        <tbody>
+        {{ range .Results }}
+        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}">
+            <td class="mono"><time datetime="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-clock>{{ .At.UTC.Format "15:04:05" }} UTC</time></td>
+            <td>{{ template "swatch" .Color }} {{ .Check }}</td>
+            <td class="result" {{ if .Error }}title="{{ .Error }}"{{ end }}>{{ if .OK }}✓ {{ .Latency }}{{ else }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ end }}</td>
+            <td class="muted">{{ .Streak }}</td>
+        </tr>
+        {{ end }}
+        </tbody>
+    </table>
+    {{ end }}
+</div>
 {{ end }}

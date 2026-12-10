@@ -1,8 +1,9 @@
 {{ define "header" }}
 <header>
-        <a href="/">
-            <h1>Flipper</h1>
-        </a>
-        <!-- <img class="logo" src="/static/logo-black.svg" alt="Flipper logo"> -->
+    <a class="brand" href="/">
+        <img class="brand-logo" src="/static/logo-black.svg" alt="" width="22" height="22">
+        <h1>Flipper</h1>
+    </a>
+    <div class="header-extra">{{ block "header_extra" . }}{{ end }}</div>
 </header>
 {{ end }}
