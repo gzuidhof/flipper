@@ -182,17 +182,12 @@ func (p *Provider) Poll(ctx context.Context) (resource.Group, error) {
 		floatingIPIDs[ip.ID] = true
 	}
 
-	serverZones := make(map[string]scw.Zone, len(srvs))
-	for _, srv := range srvs {
-		serverZones[srv.ID] = srv.Zone
-	}
-
 	floatingIPs := make([]resource.FloatingIP, 0, len(ips))
 	for _, ip := range ips {
 		if hasAnyTag(ip.Tags, sel.FloatingIPs.ExcludeTags) {
 			continue
 		}
-		flip, err := p.floatingIP(ip, serverZones)
+		flip, err := p.floatingIP(ip)
 		if err != nil {
 			// Skip it rather than failing the poll, e.g. an IP that is attached to a Load Balancer.
 			slog.WarnContext(ctx, "Skipping Scaleway IP",
@@ -260,9 +255,9 @@ func (p *Provider) listServers(ctx context.Context) ([]*instance.Server, error) 
 }
 
 // floatingIP converts a regional IPAM IP. Its network zone is the region, so it can move to a server in any zone.
-// Its location, which the planner prefers, is the `zone` tag, else the zone of the server it is attached to,
-// else the region.
-func (p *Provider) floatingIP(ip *ipam.IP, serverZones map[string]scw.Zone) (resource.FloatingIP, error) {
+// Its location, which the planner prefers, is the `zone` tag, else the region. It does not depend on the server
+// the IP is attached to, so both IPs of a pair share it and an IP moves back after a failover.
+func (p *Provider) floatingIP(ip *ipam.IP) (resource.FloatingIP, error) {
 	addr := addrFromIP(ip.Address.IP)
 	if !addr.IsValid() {
 		return resource.FloatingIP{}, fmt.Errorf("IP has no address")
@@ -284,8 +279,6 @@ func (p *Provider) floatingIP(ip *ipam.IP, serverZones map[string]scw.Zone) (res
 	location := string(p.region)
 	if zone, ok := tagValue(ip.Tags, tagKeyZone); ok {
 		location = zone
-	} else if zone, ok := serverZones[currentTarget]; ok {
-		location = string(zone)
 	}
 
 	return resource.FloatingIP{

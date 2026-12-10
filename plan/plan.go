@@ -1,7 +1,9 @@
 package plan
 
 import (
+	"cmp"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -35,94 +37,79 @@ func (p *Plan) AddAction(action ReassignFloatingIPAction) {
 	p.Actions = append(p.Actions, action)
 }
 
-// familyKey identifies a server and an IP family.
-type familyKey struct {
-	serverID string
-	ipv6     bool
+// pair is up to one IPv4 and one IPv6 floating IP with the same location, network zone and resource index.
+// A pair is planned as one, so both IPs always end up on the same server.
+type pair struct {
+	location    string
+	networkZone string
+	index       int
+	// ordinal is 0 for the first pair with this location and index, higher for extra pairs with the same index.
+	// Only the first pair has a home server.
+	ordinal int
+	flips   []resource.FloatingIP
 }
 
 // New takes the current state of the cloud resources and returns a plan for reassigning floating IPs.
+//
+// Floating IPs are planned in pairs of one IPv4 and one IPv6 with the same resource index. Pair i's home is the
+// server with resource index i, else the (i % N)th indexed server, where N counts all indexed servers the pair can
+// use, healthy or not. A pair whose home is unhealthy goes to the healthy server with the fewest pairs.
 func New(s State) Plan {
-	// First, we find all candidate servers.
-	allCandidates := s.CandidateServers()
-	todo := s.CandidateFloatingIPs()
+	candidates := sortServers(s.CandidateServers())
+	// All servers, healthy or not: a failing server must not change the home of pairs on other servers.
+	allServers := sortServers(slices.Collect(maps.Values(s.Servers)))
 
-	// Floating IP ID to server ID
-	proposal := map[string]string{}
-	// Server ID to floating IP count
-	assignCount := map[string]int{}
-	// Floating IP count per server and IP family, to spread IPv4 and IPv6 separately.
-	familyCount := map[familyKey]int{}
-	assign := func(flip resource.FloatingIP, serverID string) {
-		proposal[flip.ID()] = serverID
-		assignCount[serverID]++
-		familyCount[familyKey{serverID, flip.IP.Is6()}]++
-	}
-
-	// Locations that contain at least one candidate server.
-	candidatesPerLocation := map[string][]*resource.WithStatus[resource.Server]{}
+	isCandidate := map[string]bool{}
 	// Network zones that contain at least one candidate server.
 	availableRegions := map[string]bool{}
-	for _, server := range allCandidates {
-		loc := server.Resource.Location
-		candidatesPerLocation[loc] = append(candidatesPerLocation[loc], server)
+	for _, server := range candidates {
+		isCandidate[server.Resource.ID()] = true
 		availableRegions[server.Resource.NetworkZone] = true
 	}
 
-	// Floating IPs that are unassignable.
-	unassignable := map[string]bool{}
-
-	// First we try to assign floating IPs to servers in the same location with the same index.
-	for _, flip := range todo {
+	var todo []resource.FloatingIP
+	for _, flip := range s.CandidateFloatingIPs() {
 		if !availableRegions[flip.NetworkZone] {
-			unassignable[flip.ID()] = true
 			slog.Warn("no candidate servers in network zone for floating IP",
 				slog.String("network_zone", flip.NetworkZone),
 				slog.String("floating_ip_id", flip.ID()),
 			)
 			continue
 		}
-
-		candidates, sameLocationPossible := candidatesPerLocation[flip.Location]
-		if !sameLocationPossible || flip.ResourceIndex < 0 {
-			continue
-		}
-
-		// The first choice is the server that is in the same location and shares the index with the floating IP.
-		for _, server := range candidates {
-			if server.Resource.ResourceIndex == flip.ResourceIndex {
-				assign(flip, server.Resource.ID())
-				break
-			}
-		}
+		todo = append(todo, flip)
 	}
 
-	// Then we assign the remaining floating IPs.
-	for _, flip := range todo {
-		if _, ok := proposal[flip.ID()]; ok { // Already assigned.. O(2nm) is fine
+	// Floating IP ID to server ID
+	proposal := map[string]string{}
+	// Server ID to number of pairs assigned to it
+	pairCount := map[string]int{}
+	assign := func(p pair, serverID string) {
+		for _, flip := range p.flips {
+			proposal[flip.ID()] = serverID
+		}
+		pairCount[serverID]++
+	}
+
+	// First every pair goes to its home server, if it is a candidate.
+	var homeless []pair
+	for _, p := range makePairs(todo) {
+		if home := homeServer(p, allServers); home != nil && isCandidate[home.Resource.ID()] {
+			assign(p, home.Resource.ID())
 			continue
 		}
-		if unassignable[flip.ID()] {
-			continue
-		}
+		homeless = append(homeless, p)
+	}
 
-		candidates, sameLocationPossible := candidatesPerLocation[flip.Location]
-		if !sameLocationPossible {
-			candidates = allCandidates
-		}
-
-		// The second choice is the server with the least floating IPs of the same IP family assigned to it,
-		// then the least floating IPs in total.
-		var minFamily, minCount int
+	// Then the other pairs go to the candidate with the fewest pairs, in order of resource index and name.
+	for _, p := range homeless {
 		var minServerID string
-		for _, server := range candidates {
-			id := server.Resource.ID()
-			family, count := familyCount[familyKey{id, flip.IP.Is6()}], assignCount[id]
-			if minServerID == "" || family < minFamily || (family == minFamily && count < minCount) {
-				minFamily, minCount, minServerID = family, count, id
+		minCount := 0
+		for _, server := range eligibleServers(p, candidates) {
+			if count := pairCount[server.Resource.ID()]; minServerID == "" || count < minCount {
+				minCount, minServerID = count, server.Resource.ID()
 			}
 		}
-		assign(flip, minServerID)
+		assign(p, minServerID)
 	}
 
 	// Now we remove any assignments that are already in place.
@@ -136,6 +123,112 @@ func New(s State) Plan {
 	}
 
 	return planFromProposal(proposal)
+}
+
+// makePairs groups floating IPs (sorted by ID) into pairs of one IPv4 and one IPv6 with the same location,
+// network zone and resource index. IPs without a resource index each form their own pair.
+func makePairs(flips []resource.FloatingIP) []pair {
+	type key struct {
+		location, networkZone string
+		index                 int
+	}
+	type families struct{ v4, v6 []resource.FloatingIP }
+	groups := map[key]*families{}
+	var pairs []pair
+
+	for _, flip := range flips {
+		if flip.ResourceIndex < 0 {
+			pairs = append(pairs, pair{
+				location: flip.Location, networkZone: flip.NetworkZone, index: -1, flips: []resource.FloatingIP{flip},
+			})
+			continue
+		}
+		k := key{flip.Location, flip.NetworkZone, flip.ResourceIndex}
+		if groups[k] == nil {
+			groups[k] = &families{}
+		}
+		if flip.IP.Is6() {
+			groups[k].v6 = append(groups[k].v6, flip)
+		} else {
+			groups[k].v4 = append(groups[k].v4, flip)
+		}
+	}
+
+	for k, g := range groups {
+		for i := range max(len(g.v4), len(g.v6)) {
+			p := pair{location: k.location, networkZone: k.networkZone, index: k.index, ordinal: i}
+			if i < len(g.v4) {
+				p.flips = append(p.flips, g.v4[i])
+			}
+			if i < len(g.v6) {
+				p.flips = append(p.flips, g.v6[i])
+			}
+			pairs = append(pairs, p)
+		}
+	}
+
+	// Sort to make the plan deterministic, pairs without an index last.
+	slices.SortFunc(pairs, func(a, b pair) int {
+		return cmp.Or(
+			cmp.Compare(uint(a.index), uint(b.index)), // -1 becomes the largest
+			cmp.Compare(a.ordinal, b.ordinal),
+			cmp.Compare(a.location, b.location),
+			cmp.Compare(a.networkZone, b.networkZone),
+			cmp.Compare(a.flips[0].ID(), b.flips[0].ID()),
+		)
+	})
+	return pairs
+}
+
+// homeServer returns the server a pair prefers, or nil if it has none: the server with the pair's resource index,
+// else the (index % N)th of the N indexed servers the pair can use.
+func homeServer(p pair, servers []*resource.WithStatus[resource.Server]) *resource.WithStatus[resource.Server] {
+	if p.index < 0 || p.ordinal > 0 {
+		return nil
+	}
+
+	var indexed []*resource.WithStatus[resource.Server]
+	for _, server := range eligibleServers(p, servers) {
+		if server.Resource.ResourceIndex == p.index {
+			return server
+		}
+		if server.Resource.ResourceIndex >= 0 {
+			indexed = append(indexed, server)
+		}
+	}
+	if len(indexed) == 0 {
+		return nil
+	}
+	return indexed[p.index%len(indexed)]
+}
+
+// eligibleServers returns the servers in the pair's location, or in its network zone if none are in its location.
+func eligibleServers(p pair, servers []*resource.WithStatus[resource.Server]) []*resource.WithStatus[resource.Server] {
+	var inLocation, inNetworkZone []*resource.WithStatus[resource.Server]
+	for _, server := range servers {
+		if server.Resource.Location == p.location {
+			inLocation = append(inLocation, server)
+		}
+		if server.Resource.NetworkZone == p.networkZone {
+			inNetworkZone = append(inNetworkZone, server)
+		}
+	}
+	if len(inLocation) > 0 {
+		return inLocation
+	}
+	return inNetworkZone
+}
+
+// sortServers sorts servers by resource index (servers without one last), then name and ID.
+func sortServers(servers []*resource.WithStatus[resource.Server]) []*resource.WithStatus[resource.Server] {
+	slices.SortFunc(servers, func(a, b *resource.WithStatus[resource.Server]) int {
+		return cmp.Or(
+			cmp.Compare(uint(a.Resource.ResourceIndex), uint(b.Resource.ResourceIndex)), // -1 becomes the largest
+			cmp.Compare(a.Resource.Name(), b.Resource.Name()),
+			cmp.Compare(a.Resource.ID(), b.Resource.ID()),
+		)
+	})
+	return servers
 }
 
 // planFromProposal creates a plan from a proposal.
