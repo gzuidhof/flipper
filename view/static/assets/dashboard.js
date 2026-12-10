@@ -91,9 +91,27 @@
         }
     };
     applyActivityTab();
+
+    // Expanded plan diagrams, by plan key. Live updates render them closed, so they are opened again after each.
+    const openPlans = new Set();
+    const applyPlanToggles = () => {
+        for (const plan of dash.querySelectorAll(".plan[data-key]")) {
+            const open = openPlans.has(plan.dataset.key);
+            plan.toggleAttribute("data-open", open);
+            const diagram = plan.querySelector(".plan-diagram");
+            if (diagram) diagram.hidden = !open;
+            plan.querySelector("[data-toggle-plan]")?.setAttribute("aria-expanded", String(open));
+        }
+    };
     document.addEventListener("click", (e) => {
         const mode = e.target.closest("[data-set-mode]");
         if (mode) setMode(mode.dataset.setMode);
+        const toggle = e.target.closest("[data-toggle-plan]");
+        if (toggle) {
+            const key = toggle.closest(".plan").dataset.key;
+            if (!openPlans.delete(key)) openPlans.add(key);
+            applyPlanToggles();
+        }
         const tab = e.target.closest("button[data-activity-tab]");
         if (tab) {
             activityTab = tab.dataset.activityTab;
@@ -135,7 +153,7 @@
             }
         }
     };
-    const refresh = () => { localize(); tick(); applyActivityTab(); };
+    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); };
     refresh();
     setInterval(tick, 1000);
 

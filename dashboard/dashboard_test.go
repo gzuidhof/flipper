@@ -261,3 +261,31 @@ func TestBuildPlans(t *testing.T) {
 	assert.Equal(t, 3, plans[1].Step)
 	assert.Equal(t, 2, plans[2].Step)
 }
+
+func TestBuildPlanDiagram(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, buildPlanDiagram(nil))
+
+	d := buildPlanDiagram([]PlanActionView{
+		{Action: state.Action{FloatingIPName: "a", FromServerID: "1", FromServerName: "s1", ServerID: "2", ServerName: "s2"},
+			FromLevel: "error", ToLevel: "ok"},
+		{Action: state.Action{FloatingIPName: "b", FromServerID: "1", FromServerName: "s1", ServerID: "3", ServerName: "s3"}},
+		{Action: state.Action{FloatingIPName: "c", ServerID: "2", ServerName: "s2"}}, // Was unassigned.
+	})
+	require.NotNil(t, d)
+	assert.Len(t, d.FloatingIPs, 3)
+	require.Len(t, d.Servers, 3) // s1, s2 and s3, each once.
+	assert.Equal(t, "error", d.Servers[0].Level)
+	assert.Equal(t, "unknown", d.Servers[2].Level)
+	// Two lines from where the floating IPs were (c was unassigned), three to where they go, the old ones first.
+	require.Len(t, d.Edges, 5)
+	assert.True(t, d.Edges[0].From)
+	assert.True(t, d.Edges[1].From)
+	assert.False(t, d.Edges[2].From)
+	// Both columns fit in the diagram.
+	for _, b := range append(d.FloatingIPs, d.Servers...) {
+		assert.GreaterOrEqual(t, b.Y, 0)
+		assert.LessOrEqual(t, b.Y+b.H, d.Height)
+		assert.LessOrEqual(t, b.X+b.W, d.Width)
+	}
+}

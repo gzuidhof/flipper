@@ -114,6 +114,12 @@
         <span class="ev-group">{{ .GroupName }}</span>
         <span class="muted small-text">{{ if .Started.IsZero }}not started{{ else }}{{ template "ago" .Started }}{{ with .Duration }}, took {{ . }}{{ end }}{{ end }}</span>
         {{ with .ID }}<span class="plan-id mono muted" title="Plan {{ . }}">{{ substr 0 8 . }}</span>{{ template "copy" . }}{{ end }}
+        {{ if .Diagram }}
+        <button type="button" class="plan-toggle" data-toggle-plan aria-expanded="false">
+            <span class="when-closed">Diagram</span><span class="when-open">Hide diagram</span>
+            <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg>
+        </button>
+        {{ end }}
     </div>
     <ol class="plan-steps" aria-label="Progress">
         <li class="done">Planned</li>
@@ -131,7 +137,37 @@
         {{ end }}
     </ul>
     {{ if .Error }}<pre class="text-error">{{ .Error }}</pre>{{ end }}
+    {{ with .Diagram }}<div class="plan-diagram" hidden>{{ template "plan_diagram" . }}</div>{{ end }}
 </li>
+{{ end }}
+
+{{/* "plan_diagram" draws a plan: floating IPs on the left, the servers involved on the right. */}}
+{{ define "plan_diagram" }}
+<svg class="plan-svg" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Diagram of the plan">
+    {{ range .Edges }}<path class="d-edge{{ if .From }} d-from{{ end }}" d="{{ .Path }}"></path>{{ end }}
+    {{ range .FloatingIPs }}
+    <g class="d-box" transform="translate({{ .X }} {{ .Y }})">
+        <title>{{ .Full }}</title>
+        <rect width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <text class="d-title" x="10" y="16">{{ .Label }}</text>
+        <text class="d-sub" x="10" y="30">{{ .Sub }}</text>
+        <circle class="d-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="2.5"></circle>
+    </g>
+    {{ end }}
+    {{ range .Servers }}
+    <g class="d-box d-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})">
+        <title>{{ .Full }}, {{ .Sub }}</title>
+        <rect width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <circle class="d-dot" cx="13" cy="{{ div .H 2 }}" r="4"></circle>
+        <text class="d-title" x="24" y="16">{{ .Label }}</text>
+        <text class="d-sub" x="24" y="30">{{ .Sub }}</text>
+    </g>
+    {{ end }}
+</svg>
+<p class="graph-legend muted">
+    <span class="legend-line legend-before"></span> pointed at before
+    <span class="legend-line legend-plan"></span> moved to by the plan
+</p>
 {{ end }}
 
 {{ define "group" }}

@@ -28,6 +28,8 @@ type PlanView struct {
 	Duration string
 	Error    string
 	Actions  []PlanActionView
+	// Diagram draws the plan, shown when the plan is expanded.
+	Diagram *PlanDiagram
 }
 
 // PlanActionView is a reassignment in a plan, with the current health of the servers involved.
@@ -85,5 +87,9 @@ func buildPlans(groups []state.Group) []PlanView {
 	}
 
 	slices.SortStableFunc(done, func(a, b PlanView) int { return cmp.Compare(b.Started.UnixNano(), a.Started.UnixNano()) })
-	return slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
+	plans := slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
+	for i := range plans {
+		plans[i].Diagram = buildPlanDiagram(plans[i].Actions)
+	}
+	return plans
 }

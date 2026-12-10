@@ -358,6 +358,43 @@
 .plan-moves li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.55em; }
 .plan-server { display: inline-flex; align-items: center; gap: 0.35em; font-size: 0.8rem; }
 .plan-server.lvl-error { color: var(--error); }
+/* The diagram of a plan, behind a toggle. */
+.plan-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    margin-left: auto;
+    padding: 0.1em 0.55em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: #fff;
+    color: #3f3f46;
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+.plan-toggle:hover { border-color: #a1a1aa; color: #000; }
+.plan-toggle:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.plan-toggle svg { width: 0.6em; height: 0.6em; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 150ms; }
+.plan[data-open] .plan-toggle svg { transform: rotate(180deg); }
+.plan[data-open] .when-closed, .plan:not([data-open]) .when-open { display: none; }
+
+.plan-diagram { margin-top: 0.6em; padding: 0.5em 0.6em 0.3em; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+/* Drawn at its natural size, so its text matches the page; it only shrinks on narrow screens. */
+.plan-svg { display: block; width: 100%; max-width: 560px; height: auto; }
+.d-box rect { fill: #fff; stroke: var(--line); }
+.d-server.lvl-error rect { stroke: color-mix(in srgb, var(--error) 45%, transparent); }
+.d-title { fill: #18181b; font-size: 12px; font-weight: 600; }
+.d-sub { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.d-server .d-sub { font-family: inherit; }
+.d-dot { fill: var(--lvl); }
+.d-port { fill: #a1a1aa; }
+/* The new lines take the plan's color, the old ones are faint. */
+.d-edge { fill: none; stroke: var(--lvl); stroke-width: 2; }
+.d-edge.d-from { stroke: #a1a1aa; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.7; }
+.legend-line.legend-before { border-top: 1.5px dashed #a1a1aa; }
+.legend-line.legend-plan { margin-left: 1em; border-top: 2px solid var(--lvl); }
+
 .plan-arrow { width: 22px; height: 10px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 
