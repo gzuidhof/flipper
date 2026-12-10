@@ -79,6 +79,8 @@ type CheckView struct {
 	Latency string
 	// Key identifies the check in live check events.
 	Key string
+	// TipName names the check and its server in tooltips.
+	TipName string
 }
 
 // Latency returns the duration of the sample, formatted for display.
@@ -163,6 +165,7 @@ func buildGroupView(g Group) GroupView {
 		for _, c := range s.Checks {
 			sv.Checks = append(sv.Checks, CheckView{
 				Check: c, Latency: formatLatency(c.LastDuration), Key: checkKey(g.ID, s.ID, c.ID),
+				TipName: checkLabel(c) + " · " + s.Name,
 			})
 		}
 		gv.Servers = append(gv.Servers, sv)

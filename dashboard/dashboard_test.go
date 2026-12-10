@@ -232,7 +232,7 @@ func TestHistoryBubbles(t *testing.T) {
 	last := bubbles[len(bubbles)-1]
 	assert.Equal(t, serverWidth-14, last.CX)
 	assert.False(t, last.OK)
-	assert.Contains(t, last.Title, "boom")
+	assert.Equal(t, "boom", last.Error)
 	assert.Equal(t, last.CX-historyBubbleStep, bubbles[len(bubbles)-2].CX)
 	assert.Empty(t, historyBubblesFor(nil))
 }

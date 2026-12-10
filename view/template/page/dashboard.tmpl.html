@@ -18,7 +18,7 @@
                 <button type="button" data-set-mode="list" aria-pressed="true">List</button>
                 <button type="button" data-set-mode="graph" aria-pressed="false">Graph</button>
             </div>
-            <span class="muted">Flipper <span class="mono">{{ .Version }}</span> · <a href="/v1/state">JSON</a></span>
+            <span class="muted">Flipper {{ .Version }} · <a href="/v1/state">JSON</a></span>
         </div>
     </div>
     <div id="dashboard">{{ template "dashboard" . }}</div>
@@ -104,6 +104,60 @@
         }
     };
 
+    // Tooltips for past check results. The tooltip lives outside #dashboard, and is moved to whatever is under
+    // the pointer after a live update replaces the element it was showing.
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    tip.hidden = true;
+    document.body.append(tip);
+    let pointer = null;
+    const tipLine = (cls, text) => {
+        const el = document.createElement("div");
+        el.className = cls;
+        el.textContent = text;
+        tip.append(el);
+        return el;
+    };
+    const showTip = (el) => {
+        const d = el.dataset;
+        const ok = d.ok === "true";
+        const at = new Date(d.at);
+        const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
+        tip.replaceChildren();
+        tip.dataset.ok = String(ok);
+        const name = el.closest("[data-tip-name]");
+        if (name) tipLine("tip-name", name.dataset.tipName);
+        tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
+        tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
+            + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
+        if (d.error) tipLine("tip-error", d.error);
+        if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
+
+        tip.hidden = false;
+        const r = el.getBoundingClientRect();
+        const t = tip.getBoundingClientRect();
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 8);
+        const top = r.top - t.height - 8 >= 8 ? r.top - t.height - 8 : r.bottom + 8;
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+    };
+    const hideTip = () => { tip.hidden = true; };
+    target.addEventListener("pointerover", (e) => {
+        const el = e.target.closest("[data-tip]");
+        if (el) showTip(el);
+    });
+    target.addEventListener("pointerout", (e) => {
+        if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest("[data-tip]")) hideTip();
+    });
+    document.addEventListener("pointermove", (e) => { pointer = [e.clientX, e.clientY]; }, { passive: true });
+    window.addEventListener("scroll", hideTip, { passive: true });
+    const refreshTip = () => {
+        if (tip.hidden || !pointer) return;
+        const under = document.elementFromPoint(pointer[0], pointer[1]);
+        const el = under && under.closest("[data-tip]");
+        if (el) showTip(el); else hideTip();
+    };
+
     if (!("EventSource" in window)) {
         setLive("off", "Live updates unavailable");
         return;
@@ -114,6 +168,7 @@
     es.addEventListener("update", (e) => {
         target.innerHTML = e.data;
         refresh();
+        refreshTip();
         setLive("on", "Live");
     });
     es.addEventListener("check", (e) => {
@@ -139,13 +194,12 @@
         <span class="dot"></span>
         <h2>{{ .Overall.Text }}</h2>
     </div>
-    <dl class="stats">
-        <div><dt>Servers healthy</dt><dd>{{ .Stats.Healthy }}<span class="muted">/{{ .Stats.Servers }}</span></dd></div>
-        <div class="{{ if .Stats.Unhealthy }}lvl-error{{ end }}"><dt>Unhealthy</dt><dd>{{ .Stats.Unhealthy }}</dd></div>
-        <div><dt>Floating IPs</dt><dd>{{ .Stats.FloatingIPs }}</dd></div>
-        <div class="{{ if .Stats.Pending }}lvl-warn{{ end }}"><dt>Pending moves</dt><dd>{{ .Stats.Pending }}</dd></div>
-        <div><dt>Groups</dt><dd>{{ .Stats.Groups }}</dd></div>
-    </dl>
+    <ul class="stats">
+        <li><strong>{{ .Stats.Healthy }}</strong>/{{ .Stats.Servers }} servers healthy</li>
+        <li><strong>{{ .Stats.FloatingIPs }}</strong> floating IPs</li>
+        <li class="{{ if .Stats.Pending }}lvl-warn{{ end }}"><strong>{{ .Stats.Pending }}</strong> pending {{ if eq .Stats.Pending 1 }}move{{ else }}moves{{ end }}</li>
+        <li><strong>{{ .Stats.Groups }}</strong> {{ if eq .Stats.Groups 1 }}group{{ else }}groups{{ end }}</li>
+    </ul>
 </section>
 
 {{ range .Groups }}{{ template "group" . }}{{ end }}
@@ -279,7 +333,7 @@
             <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-hist">
-                <span class="hist">{{ range .History }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" title="{{ .At.UTC.Format "15:04:05" }} UTC · {{ if .OK }}{{ .Latency }}{{ else }}{{ .Error }}{{ end }}"></i>{{ end }}</span>
+                <span class="hist" data-tip-name="{{ .TipName }}">{{ range .History }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}"></i>{{ end }}</span>
             </td>
         </tr>
         {{ if .LastError }}
@@ -305,7 +359,7 @@
     <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})">
         <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
-        <rect class="g-accent" width="4" height="{{ .H }}" rx="2"></rect>
+        <path class="g-accent" d="{{ .Accent }}"></path>
         <text class="g-title" x="14" y="19">{{ .Label }}</text>
         <text class="g-sub" x="14" y="36">{{ .IP }}{{ if not .TargetID }} · unassigned{{ end }}</text>
         <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
@@ -323,7 +377,7 @@
     {{ range .Servers }}
     <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
-        <rect class="g-accent" width="{{ .W }}" height="4" rx="2"></rect>
+        <path class="g-accent" d="{{ .Accent }}"></path>
         <circle class="g-dot" cx="18" cy="23" r="5"></circle>
         {{ if .Server.URL }}
         <a href="{{ .Server.URL }}"><text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
@@ -333,12 +387,14 @@
         <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
         <text class="g-sub" x="30" y="43">{{ .Server.Location }}{{ with .Server.IPv4 }} · {{ . }}{{ end }}{{ with .Server.IPv6 }} · {{ . }}{{ end }}</text>
         {{ range .Checks }}
-        <g class="g-check lvl-{{ .Level }}">
-            <title>{{ .Title }}</title>
-            <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
-            <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
+        <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}">
+            <g>
+                <title>{{ .Title }}</title>
+                <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
+                <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
+            </g>
             {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}"><title>{{ .Title }}</title></circle>{{ end }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}"></circle>{{ end }}
         </g>
         {{ end }}
     </g>

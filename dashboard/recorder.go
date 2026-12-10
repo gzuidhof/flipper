@@ -199,7 +199,10 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 				c.LastError = u.ResultType.Error.Error()
 			}
 			if id == last.ID {
-				c.History = append(c.History, Sample{At: u.Timestamp, OK: u.ResultType.Healthy(), Duration: u.Duration, Error: c.LastError})
+				c.History = append(c.History, Sample{
+					At: u.Timestamp, OK: u.ResultType.Healthy(), Duration: u.Duration,
+					StatusCode: c.StatusCode, Error: c.LastError, State: c.State,
+				})
 				if over := len(c.History) - historySize; over > 0 {
 					c.History = slices.Delete(c.History, 0, over)
 				}

@@ -3,6 +3,7 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -52,6 +53,8 @@ type GraphFloatingIP struct {
 	GraphBox
 	FloatingIPView
 	Label string
+	// Accent is the path of the colored strip on the left of the node.
+	Accent string
 	// Level is the style level of the floating IP, following the health of the server it points at.
 	Level string
 }
@@ -62,6 +65,8 @@ type GraphServer struct {
 	Server ServerView
 	Label  string
 	Level  string
+	// Accent is the path of the colored strip on the top of the node.
+	Accent string
 	Checks []GraphCheck
 }
 
@@ -71,16 +76,16 @@ type GraphCheck struct {
 	Key     string
 	Label   string
 	Title   string
+	TipName string
 	Level   string
 	History []GraphSample
 }
 
 // GraphSample is a past check result, drawn as a bubble.
 type GraphSample struct {
-	CX    int
-	R     float64
-	OK    bool
-	Title string
+	Sample
+	CX int
+	R  float64
 }
 
 // GraphEdge is a line from a floating IP to a server.
@@ -112,7 +117,7 @@ func buildGraph(gv GroupView) Graph {
 			if c.IPVersion != "" {
 				label = truncate(label, checkLabelMax-3) + " " + shortIPVersion(c.IPVersion)
 			}
-			title := fmt.Sprintf("%s: %s", label, c.State)
+			title := fmt.Sprintf("%s: %s", checkLabel(c.Check), c.State)
 			if c.LastError != "" {
 				title += " · " + c.LastError
 			} else if l := formatLatency(c.LastDuration); l != "" {
@@ -124,12 +129,14 @@ func buildGraph(gv GroupView) Graph {
 				Key:     checkKey(gv.ID, s.ID, c.ID),
 				Label:   truncate(label, checkLabelMax),
 				Title:   title,
+				TipName: c.TipName,
 				Level:   statusLevel(c.State),
 				History: historyBubblesFor(c.History),
 			})
 		}
 		height := serverHeadHeight + len(s.Checks)*checkRowHeight + serverPadBottom
 		node.GraphBox = GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: height}
+		node.Accent = accentTop(serverWidth)
 		g.Servers = append(g.Servers, node)
 		y += height + nodeGap
 	}
@@ -170,6 +177,7 @@ func buildGraph(gv GroupView) Graph {
 			GraphBox:       GraphBox{X: graphPadding, Y: y, W: fipWidth, H: fipHeight},
 			FloatingIPView: f.FloatingIPView,
 			Label:          truncate(f.Name, fipNameMax),
+			Accent:         accentLeft(fipHeight),
 			Level:          level,
 		})
 		y += fipHeight + nodeGap
@@ -259,20 +267,45 @@ func historyBubblesFor(history []Sample) []GraphSample {
 	bubbles := make([]GraphSample, 0, len(history))
 	last := serverWidth - 14
 	for i, s := range history {
-		title := s.At.UTC().Format("15:04:05") + " UTC · "
-		if s.OK {
-			title += formatLatency(s.Duration)
-		} else {
-			title += s.Error
-		}
 		bubbles = append(bubbles, GraphSample{
-			CX:    last - (len(history)-1-i)*historyBubbleStep,
-			R:     historyBubbleRadius,
-			OK:    s.OK,
-			Title: title,
+			Sample: s,
+			CX:     last - (len(history)-1-i)*historyBubbleStep,
+			R:      historyBubbleRadius,
 		})
 	}
 	return bubbles
+}
+
+// Nodes are rounded rectangles; their accent strips are drawn as the part of that shape within accentSize of an
+// edge, so the strip follows the rounded corners.
+const (
+	nodeRadius = 6
+	accentSize = 4
+)
+
+// accentInset is how far the rounded corner is from the edge at accentSize into the node.
+func accentInset() float64 {
+	return nodeRadius - math.Sqrt(nodeRadius*nodeRadius-(nodeRadius-accentSize)*(nodeRadius-accentSize))
+}
+
+func accentLeft(h int) string {
+	i := accentInset()
+	return fmt.Sprintf("M%d %.2f A%d %d 0 0 0 0 %d V%d A%d %d 0 0 0 %d %.2f Z",
+		accentSize, i, nodeRadius, nodeRadius, nodeRadius, h-nodeRadius, nodeRadius, nodeRadius, accentSize, float64(h)-i)
+}
+
+func accentTop(w int) string {
+	i := accentInset()
+	return fmt.Sprintf("M%.2f %d A%d %d 0 0 1 %d 0 H%d A%d %d 0 0 1 %.2f %d Z",
+		i, accentSize, nodeRadius, nodeRadius, nodeRadius, w-nodeRadius, nodeRadius, nodeRadius, float64(w)-i, accentSize)
+}
+
+// checkLabel is the name of a check, with its IP version.
+func checkLabel(c Check) string {
+	if c.IPVersion == "" {
+		return c.DisplayName
+	}
+	return c.DisplayName + " " + shortIPVersion(c.IPVersion)
 }
 
 func statusLevel(status string) string {

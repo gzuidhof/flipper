@@ -73,22 +73,18 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 1em 2em;
-    padding: 1.1em 1.25em;
+    gap: 0.5em 1.5em;
+    padding: 0.7em 1em;
     margin-bottom: 1.25em;
     border: 1px solid var(--line);
-    border-left: 4px solid var(--lvl);
     border-radius: 6px;
-    background: var(--lvl-bg);
 }
-.overall { display: flex; align-items: center; gap: 0.6em; }
-.overall .dot { width: 0.8em; height: 0.8em; }
-.overall h2 { font-size: 1.25rem; }
-.stats { display: flex; flex-wrap: wrap; gap: 0.5em 2em; }
-.stats > div { min-width: 5.5em; }
-.stats dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.stats dd { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.stats .lvl-error dd, .stats .lvl-warn dd { color: var(--lvl); }
+.overall { display: flex; align-items: center; gap: 0.55em; }
+.overall h2 { font-size: 1rem; font-weight: 600; }
+.overview.lvl-error .overall h2, .overview.lvl-warn .overall h2 { color: var(--lvl); }
+.stats { display: flex; flex-wrap: wrap; gap: 0.25em 1.25em; list-style: none; color: var(--muted); font-size: 0.85rem; }
+.stats strong { color: #18181b; font-variant-numeric: tabular-nums; }
+.stats .lvl-warn strong { color: var(--warn); }
 
 /* Cards */
 .card {
@@ -305,6 +301,28 @@
 }
 
 /* Check history bubbles in the graph */
-.g-bubble { fill: var(--ok); opacity: 0.6; }
+/* The transparent stroke makes the bubbles easier to hover. */
+.g-bubble { fill: var(--ok); opacity: 0.6; stroke: transparent; stroke-width: 5; cursor: default; }
 .g-bubble-bad { fill: var(--error); opacity: 1; }
-.g-bubble:hover { opacity: 1; stroke: #000; stroke-width: 1; }
+.g-bubble:hover { opacity: 1; filter: brightness(0.75); }
+
+/* Tooltip for past check results */
+.tip {
+    position: fixed;
+    z-index: 10;
+    max-width: min(340px, calc(100vw - 16px));
+    padding: 0.45em 0.65em;
+    border-radius: 5px;
+    background: #18181b;
+    color: #e4e4e7;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.tip[hidden] { display: none; }
+.tip-name { color: #fff; font-weight: 600; }
+.tip-time, .tip-state { color: #a1a1aa; }
+.tip-result { font-weight: 600; color: #4ade80; }
+.tip[data-ok="false"] .tip-result { color: #f87171; }
+.tip-error { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.72rem; }

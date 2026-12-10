@@ -94,10 +94,13 @@ type Check struct {
 
 // Sample is a single health check result.
 type Sample struct {
-	At       time.Time     `json:"at"`
-	OK       bool          `json:"ok"`
-	Duration time.Duration `json:"duration"`
-	Error    string        `json:"error,omitempty"`
+	At         time.Time     `json:"at"`
+	OK         bool          `json:"ok"`
+	Duration   time.Duration `json:"duration"`
+	StatusCode int           `json:"status_code,omitempty"`
+	Error      string        `json:"error,omitempty"`
+	// State is the state of the check after this result, which can lag behind because of rise and fall.
+	State string `json:"state"`
 }
 
 // FloatingIP is a floating IP in a group.
