@@ -38,6 +38,7 @@
     // View mode and the expanded activity log live outside #dashboard, so they survive live updates.
     const setMode = (mode) => {
         dash.dataset.mode = mode;
+        pings.replaceChildren(); // They are placed for the other view.
         for (const b of dash.querySelectorAll("[data-set-mode]")) {
             b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
         }
