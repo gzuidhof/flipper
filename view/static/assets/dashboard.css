@@ -538,8 +538,13 @@ body.panel-open { overflow: hidden; }
 .facts dd { overflow-wrap: anywhere; }
 
 /* A check in the detail panel: a card with its state, the latest numbers as tiles, and its settings. */
-.detail-check { margin-top: 0.6em; padding: 0.75em 0.85em 0.6em; border: 1px solid var(--line); border-radius: 8px; }
-.detail-check.lvl-error { border-color: color-mix(in srgb, var(--error) 40%, transparent); }
+/* The thin outline follows the check's state. */
+.detail-check {
+    margin-top: 0.6em;
+    padding: 0.75em 0.85em 0.6em;
+    border: 1px solid color-mix(in srgb, var(--lvl) 40%, transparent);
+    border-radius: 8px;
+}
 .detail-check-head { display: flex; align-items: center; gap: 0.45em; }
 .check-pill {
     margin-left: auto;

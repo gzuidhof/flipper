@@ -503,3 +503,21 @@ func TestFormatSpan(t *testing.T) {
 		assert.Equal(t, want, formatSpan(d), d.String())
 	}
 }
+
+// TestCheckCardAtRisk checks that a check that is failing, but not unhealthy yet, is outlined as a warning.
+func TestCheckCardAtRisk(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	g := state.Group{ID: "g", DisplayName: "Group", HasResources: true,
+		Servers: []state.Server{{ID: "1", Name: "server-1", Status: "healthy", Checks: []state.Check{{
+			ID: "health__ipv4", DisplayName: "Health", IPVersion: "ipv4", State: "healthy", Fall: 1, FallThreshold: 3,
+			History: []state.Sample{{At: now, OK: false, Error: "boom", State: "healthy", Fall: 1}},
+		}}}},
+	}
+	detail, ok := buildServerDetail(g, "1", nil, chartRanges[0], now)
+	require.True(t, ok)
+	var panel bytes.Buffer
+	require.NoError(t, template.Page[ServerDetail](template.NewEmbedded(), "dashboard").ExecuteBlock(&panel, "server_detail", detail))
+	assert.Contains(t, panel.String(), `<div class="detail-check lvl-warn"`)
+	assert.Contains(t, panel.String(), `<span class="check-pill">✓ healthy</span>`)
+}

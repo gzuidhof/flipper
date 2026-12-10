@@ -501,7 +501,9 @@
 
     <h3>Checks</h3>
     {{ range .Checks }}
-    <div class="detail-check lvl-{{ .Level }}" data-key="check-{{ .Key }}">
+    {{/* A check that is failing but not unhealthy yet shows as a warning. */}}
+    {{ $level := .Level }}{{ if eq .Streak.Level "warn" }}{{ $level = "warn" }}{{ end }}
+    <div class="detail-check lvl-{{ $level }}" data-key="check-{{ .Key }}">
         <div class="detail-check-head">
             {{ template "swatch" .Color }}
             <span class="dot" data-check="{{ .Key }}"></span>
