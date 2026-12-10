@@ -1,6 +1,63 @@
 // Live dashboard: view mode, live updates over server-sent events, check pings, tooltips, the server
 // detail panel and copy buttons.
 (() => {
+    // Live updates are morphed into the page: elements that still match are kept and only their attributes and
+    // text are updated. That keeps text selection, focus and hover working while the page updates every second.
+    // Elements with an id or data-key are matched by it, others by their position and tag.
+    const keyOf = (n) => (n.nodeType === Node.ELEMENT_NODE ? n.id || n.getAttribute("data-key") || null : null);
+    const morphAttributes = (from, to) => {
+        for (const { name } of [...from.attributes]) {
+            if (!to.hasAttribute(name)) from.removeAttribute(name);
+        }
+        for (const { name, value } of to.attributes) {
+            if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+        }
+    };
+    const morphNode = (from, to) => {
+        if (from.nodeType === Node.ELEMENT_NODE) {
+            morphAttributes(from, to);
+            morphChildren(from, to);
+        } else if (from.nodeValue !== to.nodeValue) {
+            from.nodeValue = to.nodeValue;
+        }
+    };
+    const morphChildren = (fromParent, toParent) => {
+        const keyed = new Map();
+        for (const child of fromParent.children) {
+            const key = keyOf(child);
+            if (key) keyed.set(key, child);
+        }
+        let cur = fromParent.firstChild;
+        for (const next of [...toParent.childNodes]) {
+            const key = keyOf(next);
+            let match = null;
+            if (key) {
+                const found = keyed.get(key);
+                if (found && found.tagName === next.tagName) match = found;
+            } else if (cur && !keyOf(cur) && cur.nodeType === next.nodeType
+                && (cur.nodeType !== Node.ELEMENT_NODE || cur.tagName === next.tagName)) {
+                match = cur;
+            }
+            if (!match) {
+                fromParent.insertBefore(next, cur);
+                continue;
+            }
+            if (match === cur) cur = cur.nextSibling;
+            else fromParent.insertBefore(match, cur);
+            morphNode(match, next);
+        }
+        while (cur) {
+            const after = cur.nextSibling;
+            cur.remove();
+            cur = after;
+        }
+    };
+    const morphInto = (parent, html) => {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = html;
+        morphChildren(parent, tpl.content);
+    };
+
     const dash = document.querySelector(".dash");
     const live = document.getElementById("live");
     const target = document.getElementById("dashboard");
@@ -66,8 +123,8 @@
     refresh();
     setInterval(tick, 1000);
 
-    // A check result pings the check's dot. Pings are drawn in an overlay outside #dashboard, so a live update
-    // replacing the dashboard doesn't cut them short.
+    // A check result pings the check's dot. Pings are drawn in an overlay in page coordinates, so they work the
+    // same for dots in HTML and in SVG, and aren't clipped by the cards.
     const ping = (check) => {
         const scope = panel.hidden ? target : panelBody;
         for (const el of scope.querySelectorAll('[data-check="' + CSS.escape(check.key) + '"]')) {
@@ -85,8 +142,8 @@
         }
     };
 
-    // Tooltips for past check results. The tooltip lives outside #dashboard, and is moved to whatever is under
-    // the pointer after a live update replaces the element it was showing.
+    // Tooltips for past check results. Bubbles and bars are positional, so after a live update the element under
+    // the pointer can stand for another result: the tooltip is refreshed from whatever is under the pointer.
     const tip = document.createElement("div");
     tip.className = "tip";
     tip.hidden = true;
@@ -163,9 +220,7 @@
         if (!button) return;
         e.stopPropagation();
         const ok = await copyText(button.dataset.copy);
-        button.classList.add(ok ? "copied" : "copy-failed");
-        setTimeout(() => button.classList.remove("copied", "copy-failed"), 1200);
-        // The button may be replaced by a live update, so the confirmation floats in the overlay.
+        // A live update resets the button's attributes, so the confirmation floats in the overlay.
         const r = button.getBoundingClientRect();
         const note = document.createElement("div");
         note.className = "copy-note" + (ok ? "" : " copy-note-failed");
@@ -193,7 +248,7 @@
             const html = res.ok ? await res.text()
                 : '<p class="muted">This server is no longer monitored.</p>';
             if (openServer === wanted) {
-                panelBody.innerHTML = html;
+                morphInto(panelBody, html);
                 refresh();
                 refreshTip();
             }
@@ -240,7 +295,7 @@
     es.addEventListener("open", () => setLive("on", "Live"));
     es.addEventListener("error", () => setLive("off", "Reconnecting…"));
     es.addEventListener("update", (e) => {
-        target.innerHTML = e.data;
+        morphInto(target, e.data);
         refresh();
         refreshTip();
         loadPanel();

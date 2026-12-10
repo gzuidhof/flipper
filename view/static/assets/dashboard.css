@@ -143,11 +143,15 @@
     margin-top: 1em;
 }
 .server {
+    /* A column, so the chart at the bottom lines up across the cards of a row. */
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     padding: 0.85em 0.95em;
     border: 1px solid var(--line);
     border-radius: 6px;
 }
+.server-foot { margin-top: auto; padding-top: 0.7em; }
 .server.lvl-error { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
 .server-head { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
 .server-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -358,7 +362,6 @@
 .mini-chart {
     display: block;
     width: 100%;
-    margin-top: 0.7em;
     padding: 0.4em 0.5em 0.3em;
     border: 1px solid var(--line);
     border-radius: 5px;

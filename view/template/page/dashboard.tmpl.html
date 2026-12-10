@@ -68,7 +68,7 @@
     {{ if .Events }}
     <ol class="events">
         {{ range .Events }}
-        <li class="event lvl-{{ .Level }}">
+        <li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}">
             <time class="ev-time mono" datetime="{{ template "iso" .Time }}" data-clock>{{ .Time.UTC.Format "15:04:05" }} UTC</time>
             <span class="ev-dot"></span>
             <div class="ev-body">
@@ -92,7 +92,7 @@
 {{ end }}
 
 {{ define "group" }}
-<section class="card group">
+<section class="card group" data-key="group-{{ .ID }}">
     <div class="group-head">
         <div class="group-title">
             <h2>{{ .DisplayName }}</h2>
@@ -160,7 +160,7 @@
 {{ end }}
 
 {{ define "fip" }}
-<span class="chip{{ if .MovingTo }} chip-moving{{ end }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
+<span class="chip{{ if .MovingTo }} chip-moving{{ end }}" data-key="fip-{{ .ID }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
     {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
     <span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}
     {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
@@ -168,7 +168,7 @@
 {{ end }}
 
 {{ define "server" }}
-<article class="server lvl-{{ .Level }}">
+<article class="server lvl-{{ .Level }}" data-key="server-{{ .ID }}">
     <div class="server-head">
         <span class="dot"></span>
         <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>
@@ -188,7 +188,7 @@
     <table class="checks">
         <tbody>
         {{ range .Checks }}
-        <tr class="lvl-{{ .Level }}">
+        <tr class="lvl-{{ .Level }}" data-key="check-{{ .Key }}">
             <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
@@ -197,7 +197,7 @@
             </td>
         </tr>
         {{ if .LastError }}
-        <tr class="check-error"><td colspan="4"><code>{{ .LastError }}</code></td></tr>
+        <tr class="check-error" data-key="check-error-{{ .Key }}"><td colspan="4"><code>{{ .LastError }}</code></td></tr>
         {{ end }}
         {{ end }}
         </tbody>
@@ -206,6 +206,7 @@
     <p class="muted small-text">Waiting for health checks…</p>
     {{ end }}
     {{ with .Mini }}
+    <div class="server-foot">
     <button type="button" class="mini-chart" data-open-server data-group="{{ $.GroupID }}" data-server="{{ $.ID }}"
         aria-label="Show details and latency of {{ $.Name }}">
         <span class="mini-chart-head"><span>Latency · {{ .MaxLabel }} top · last {{ .SpanLabel }}</span><span class="mini-chart-more">Details →</span></span>
@@ -218,6 +219,7 @@
             {{ end }}
         </svg>
     </button>
+    </div>
     {{ end }}
 </article>
 {{ end }}
@@ -367,7 +369,7 @@
 
     <h3>Checks</h3>
     {{ range .Checks }}
-    <div class="detail-check lvl-{{ .Level }}">
+    <div class="detail-check lvl-{{ .Level }}" data-key="check-{{ .Key }}">
         <div class="detail-check-head">
             {{ template "swatch" .Color }}
             <span class="dot" data-check="{{ .Key }}"></span>
@@ -394,7 +396,7 @@
         <thead><tr><th>Time</th><th>Check</th><th>Result</th><th>Run</th></tr></thead>
         <tbody>
         {{ range .Results }}
-        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}">
+        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}">
             <td class="mono"><time datetime="{{ template "iso" .At }}" data-clock>{{ .At.UTC.Format "15:04:05" }} UTC</time></td>
             <td>{{ template "swatch" .Color }} {{ .Check }}</td>
             <td class="result" {{ if .Error }}title="{{ .Error }}"{{ end }}>{{ if .OK }}✓ {{ .Latency }}{{ else }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ end }}</td>
