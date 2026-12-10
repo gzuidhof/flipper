@@ -122,15 +122,25 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		},
 	}
 
+	// Listen before serving, so the address is logged only once the server can be reached.
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.addr)
+	if err != nil {
+		return fmt.Errorf("failed to listen on %s: %w", s.addr, err)
+	}
+
 	serveErr := make(chan error, 1)
 	go func() {
-		err := server.ListenAndServe()
+		err := server.Serve(listener)
 		if !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()
 
-	s.logger.InfoContext(ctx, "Server listening.", slog.String("addr", s.addr))
+	url := browsableURL(s.addr, listener.Addr())
+	s.logger.InfoContext(ctx, "Server listening on "+url,
+		slog.String("addr", listener.Addr().String()),
+		slog.String("url", url),
+	)
 
 	select {
 	case <-ctx.Done():
@@ -147,4 +157,22 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	case err := <-serveErr:
 		return err
 	}
+}
+
+// browsableURL returns a URL for the server that can be opened in a browser on the same machine.
+// It keeps a configured host name like `localhost`, shows wildcard addresses like 0.0.0.0 as localhost, and uses
+// the port the server actually listens on.
+func browsableURL(configured string, actual net.Addr) string {
+	host, port, err := net.SplitHostPort(actual.String())
+	if err != nil {
+		return "http://" + actual.String() + "/"
+	}
+	if configuredHost, _, err := net.SplitHostPort(configured); err == nil &&
+		configuredHost != "" && net.ParseIP(configuredHost) == nil {
+		host = configuredHost
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
 }
