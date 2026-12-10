@@ -1,3 +1,7 @@
+/* Styles of the live dashboard. The page layout and header come from styles.css. */
+
+/* ---- Tokens ---- */
+
 :root {
     --ok: #15803d;
     --ok-bg: #ecfdf3;
@@ -9,9 +13,20 @@
     --unknown-bg: #f4f4f5;
     --line: #e4e4e7;
     --muted: #71717a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* The color of the current element's level, set by the .lvl-* classes below. */
     --lvl: var(--unknown);
     --lvl-bg: var(--unknown-bg);
 }
+
+/* Levels: health statuses map to ok, error and unknown, event levels to info, success, warning and error. */
+.dash .lvl-ok, .dash .lvl-success { --lvl: var(--ok); --lvl-bg: var(--ok-bg); }
+.dash .lvl-warn, .dash .lvl-warning { --lvl: var(--warn); --lvl-bg: var(--warn-bg); }
+.dash .lvl-error { --lvl: var(--error); --lvl-bg: var(--error-bg); }
+.dash .lvl-unknown, .dash .lvl-info { --lvl: var(--unknown); --lvl-bg: var(--unknown-bg); }
+
+/* ---- Base ---- */
 
 .dash {
     max-width: 1200px;
@@ -20,17 +35,11 @@
     font-size: 0.9rem;
     line-height: 1.45;
 }
-
-.dash .lvl-ok, .dash .lvl-success { --lvl: var(--ok); --lvl-bg: var(--ok-bg); }
-.dash .lvl-warn, .dash .lvl-warning { --lvl: var(--warn); --lvl-bg: var(--warn-bg); }
-.dash .lvl-error { --lvl: var(--error); --lvl-bg: var(--error-bg); }
-.dash .lvl-unknown, .dash .lvl-info { --lvl: var(--unknown); --lvl-bg: var(--unknown-bg); }
-
 .dash a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .dash a:hover { text-decoration-color: currentColor; }
 .dash h2 { font-size: 1.05rem; }
 .dash h3 { font-size: 0.9rem; }
-.dash pre, .dash code, .dash .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; }
+.dash pre, .dash code, .dash .mono { font-family: var(--mono); font-size: 0.8rem; }
 .dash pre { white-space: pre-wrap; word-break: break-word; margin-top: 0.4em; }
 .dash .muted { color: var(--muted); }
 .dash .small-text { font-size: 0.8rem; }
@@ -44,8 +53,39 @@
     border-radius: 50%;
     background: var(--lvl);
 }
+.badge {
+    flex: none;
+    padding: 0.15em 0.6em;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    background: var(--lvl-bg);
+    color: var(--lvl);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+.tag {
+    padding: 0.05em 0.45em;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+.tag-strong { color: #000; border-color: #000; }
+.link-button {
+    margin-top: 0.6em;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #000;
+    font: inherit;
+    font-size: 0.8rem;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
 
-/* Live indicator in the header */
+/* ---- Header controls: live status and view switcher ---- */
+
 .live {
     display: inline-flex;
     align-items: center;
@@ -70,19 +110,33 @@
     70% { box-shadow: 0 0 0 0.45em rgba(21, 128, 61, 0); }
     100% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0); }
 }
-@media (prefers-reduced-motion: reduce) {
-    .live[data-state="on"] .live-dot { animation: none; }
-}
 
-/* Overview */
+.mode { display: inline-flex; height: 1.9rem; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+.mode button {
+    padding: 0 0.7em;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.mode button:hover { color: #000; }
+.mode button[aria-pressed="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.mode button:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
+
+/* ---- Page: overview, group cards and notices ---- */
+
 .overview {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 0.5em 1.5em;
-    padding: 0.7em 1em;
     margin-bottom: 1.25em;
+    padding: 0.7em 1em;
     border: 1px solid var(--line);
     border-radius: 6px;
 }
@@ -93,36 +147,16 @@
 .stats strong { color: #18181b; font-variant-numeric: tabular-nums; }
 .stats .lvl-warn strong { color: var(--warn); }
 
-/* Cards */
 .card {
+    margin-bottom: 1.25em;
+    padding: 1.1em 1.25em;
     border: 1px solid var(--line);
     border-radius: 6px;
-    padding: 1.1em 1.25em;
-    margin-bottom: 1.25em;
     background: #fff;
 }
 .group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; }
 .group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.6em; }
-.meta { color: var(--muted); margin-top: 0.3em; font-size: 0.8rem; }
-
-.badge {
-    flex: none;
-    padding: 0.15em 0.6em;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--lvl);
-    background: var(--lvl-bg);
-    border: 1px solid currentColor;
-}
-.tag {
-    padding: 0.05em 0.45em;
-    border-radius: 4px;
-    font-size: 0.72rem;
-    border: 1px solid var(--line);
-    color: var(--muted);
-}
-.tag-strong { color: #000; border-color: #000; }
+.meta { margin-top: 0.3em; color: var(--muted); font-size: 0.8rem; }
 
 .callout {
     margin-top: 0.9em;
@@ -135,7 +169,12 @@
 .callout strong { color: var(--lvl); }
 .callout ul { margin: 0.35em 0 0 1.2em; }
 
-/* Servers */
+/* The view switcher shows one of the two views of every group. */
+.dash[data-mode="list"] .view-graph,
+.dash[data-mode="graph"] .view-list { display: none; }
+
+/* ---- List view ---- */
+
 .servers {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
@@ -151,44 +190,129 @@
     border: 1px solid var(--line);
     border-radius: 6px;
 }
-.server-foot { margin-top: auto; padding-top: 0.7em; }
 .server.lvl-error { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
 .server-head { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
 .server-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.server-status { margin-left: auto; flex: none; font-size: 0.78rem; font-weight: 600; color: var(--lvl); }
+.server-status { flex: none; margin-left: auto; color: var(--lvl); font-size: 0.78rem; font-weight: 600; }
 .server .meta { overflow-wrap: anywhere; font-size: 0.75rem; }
+.server-foot { margin-top: auto; padding-top: 0.7em; }
+.loose { margin-top: 1.1em; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 0.35em; margin-top: 0.6em; }
 .chip {
     display: inline-flex;
-    align-items: baseline;
     flex-wrap: wrap;
+    align-items: baseline;
     gap: 0.4em;
     padding: 0.15em 0.55em;
     border-radius: 4px;
     background: #f4f4f5;
     font-size: 0.8rem;
 }
-.chip .mono { font-size: 0.75rem; color: var(--muted); }
+.chip .mono { color: var(--muted); font-size: 0.75rem; }
 .chip-moving { background: var(--warn-bg); outline: 1px dashed var(--warn); }
 .moving { color: var(--warn); font-weight: 600; }
 
-.checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; font-size: 0.8rem; table-layout: fixed; }
+.checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
 .checks td { padding: 0.3em 0; border-top: 1px solid var(--line); vertical-align: middle; }
-.check-name { display: flex; align-items: center; gap: 0.45em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.check-latency { width: 4.5em; text-align: right; padding-right: 0.6em !important; color: var(--lvl); }
+.check-name { display: flex; align-items: center; gap: 0.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-latency { width: 4.5em; padding-right: 0.6em !important; color: var(--lvl); text-align: right; }
+.check-streak { width: 3.6em; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; }
 .check-hist { width: 42%; }
-.checks .check-error td { border-top: none; padding-top: 0; color: var(--error); overflow-wrap: anywhere; }
+.checks .check-error td { padding-top: 0; border-top: none; color: var(--error); overflow-wrap: anywhere; }
 
+/* History bars: one per past result, newest on the right. Also used in the detail panel. */
 .hist { display: flex; justify-content: flex-end; gap: 1px; height: 1.1em; }
 .hist i { flex: 0 1 4px; min-width: 2px; border-radius: 1px; background: var(--ok); opacity: 0.75; }
 .hist i.bad { background: var(--error); opacity: 1; }
 .hist i:hover { opacity: 1; outline: 1px solid #000; }
 
-.loose { margin-top: 1.1em; }
+/* The mini latency chart, which opens the detail panel. */
+.mini-chart {
+    display: block;
+    width: 100%;
+    padding: 0.4em 0.5em 0.3em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.mini-chart:hover { border-color: #a1a1aa; }
+.mini-chart:hover .mini-chart-more { color: #000; }
+.mini-chart:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.mini-chart-head { display: flex; justify-content: space-between; gap: 1em; color: var(--muted); font-size: 0.72rem; }
+.mini-svg { display: block; width: 100%; height: 34px; margin-top: 0.2em; overflow: visible; }
+/* The mini chart is stretched to its card, so strokes must not scale with it. */
+.mini-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.mini-axis { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.mini-fail { stroke: var(--error); stroke-width: 2; vector-effect: non-scaling-stroke; }
 
-/* Activity */
-.events { list-style: none; margin-top: 0.6em; }
+/* ---- Graph view ---- */
+
+.view-graph { margin-top: 1em; }
+.graph-scroll { overflow-x: auto; }
+.graph { display: block; width: 100%; min-width: 620px; height: auto; font-family: inherit; }
+
+.g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
+.g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
+
+.g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
+.g-node.lvl-error .g-box { stroke: var(--error); }
+.g-accent, .g-dot, .g-port { fill: var(--lvl); }
+.g-unassigned .g-box, .g-outside .g-box { fill: #fafafa; stroke-dasharray: 4 3; }
+.g-moving .g-box { fill: var(--warn-bg); stroke: var(--warn); }
+.g-title { fill: #18181b; font-size: 13px; font-weight: 600; }
+.g-sub { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+.g-status { fill: var(--lvl); font-size: 11px; font-weight: 600; }
+.graph a:hover .g-title { text-decoration: underline; }
+
+/* Server nodes open the detail panel. */
+.g-server { cursor: pointer; }
+.g-server:hover .g-box { stroke: #a1a1aa; }
+.g-server.lvl-error:hover .g-box { stroke: var(--error); stroke-width: 1.5; }
+.g-server:focus { outline: none; }
+.g-server:focus-visible .g-box { stroke: #000; stroke-width: 2; }
+
+/* Check rows in server nodes: label, streak, chart color and history bubbles. */
+.g-check-label { fill: #3f3f46; font-size: 11px; }
+.g-check.lvl-error .g-check-label { fill: var(--error); }
+.g-streak { fill: var(--lvl); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+.g-swatch { stroke-width: 2.5; stroke-linecap: round; }
+/* The transparent stroke makes the bubbles easier to hover. */
+.g-bubble { fill: var(--ok); stroke: transparent; stroke-width: 5; opacity: 0.6; cursor: default; }
+.g-bubble-bad { fill: var(--error); opacity: 1; }
+.g-bubble:hover { opacity: 1; filter: brightness(0.75); }
+
+.graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
+.legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
+.legend-line.legend-pending { margin-left: 1em; border-top: 2px dashed var(--warn); }
+
+/* ---- Latency charts: in graph nodes and the detail panel ---- */
+
+.g-chart-label, .axis-label { fill: var(--muted); font-size: 10px; }
+.axis-label { font-size: 11px; }
+.g-chart-grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.g-chart-axis { stroke: var(--line); }
+.g-chart-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; opacity: 0.85; }
+/* A very light fill under the lines. */
+.g-chart-area, .mini-area { stroke: none; opacity: 0.07; }
+/* The transparent stroke makes the points easier to hover. */
+.g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
+.g-chart-pt-bad { fill: var(--error); }
+.g-chart-pt:hover { filter: brightness(0.75); }
+
+.large-chart { display: block; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
+.legend span { display: inline-flex; align-items: center; gap: 0.35em; }
+.swatch { flex: none; width: 14px; height: 6px; }
+.swatch line { stroke-width: 3; stroke-linecap: round; }
+
+/* ---- Activity log: the latest 10 events, expandable ---- */
+
+.events { margin-top: 0.6em; list-style: none; }
 .event {
     display: grid;
     grid-template-columns: auto auto 1fr;
@@ -199,195 +323,18 @@
 }
 .event:first-child { border-top: none; }
 .ev-time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
-.ev-dot { width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--lvl); align-self: start; margin-top: 0.45em; }
+.ev-dot { align-self: start; width: 0.5em; height: 0.5em; margin-top: 0.45em; border-radius: 50%; background: var(--lvl); }
 .ev-body { min-width: 0; }
-.ev-group { font-weight: 600; margin-right: 0.4em; }
+.ev-group { margin-right: 0.4em; font-weight: 600; }
 .event.lvl-error .ev-msg, .event.lvl-warning .ev-msg { color: var(--lvl); }
 .ev-detail { color: var(--muted); }
 
-@media (max-width: 600px) {
-    .group-head { flex-direction: column; }
-    .event { grid-template-columns: auto 1fr; }
-    .ev-dot { display: none; }
-}
-
-/* View mode switcher in the header */
-.mode { display: inline-flex; height: 1.9rem; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
-.mode button {
-    font: inherit;
-    font-size: 0.78rem;
-    font-weight: 500;
-    padding: 0 0.7em;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-}
-.mode button:hover { color: #000; }
-.mode button[aria-pressed="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.mode button:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
-
-.dash[data-mode="list"] .view-graph,
-.dash[data-mode="graph"] .view-list { display: none; }
-
-/* Graph */
-.view-graph { margin-top: 1em; }
-.graph-scroll { overflow-x: auto; }
-.graph { display: block; width: 100%; min-width: 620px; height: auto; font-family: inherit; }
-.g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
-.g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
-.g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
-.g-node.lvl-error .g-box { stroke: var(--error); }
-.g-accent, .g-dot, .g-port { fill: var(--lvl); }
-.g-unassigned .g-box, .g-outside .g-box { stroke-dasharray: 4 3; fill: #fafafa; }
-.g-moving .g-box { stroke: var(--warn); fill: var(--warn-bg); }
-.g-title { font-size: 13px; font-weight: 600; fill: #18181b; }
-.g-sub { font-size: 11px; fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.g-status { font-size: 11px; font-weight: 600; fill: var(--lvl); }
-.g-check-label { font-size: 11px; fill: #3f3f46; }
-.g-check.lvl-error .g-check-label { fill: var(--error); }
-.graph a:hover .g-title { text-decoration: underline; }
-
-.graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
-.legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
-.legend-line.legend-pending { border-top: 2px dashed var(--warn); margin-left: 1em; }
-
-/* Live check pings, drawn in an overlay in page coordinates */
-#pings { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
-.ping { position: absolute; width: 0; height: 0; --c: var(--ok); }
-.ping-bad { --c: var(--error); }
-.ping::before {
-    content: "";
-    box-sizing: border-box; /* The page's reset doesn't apply to pseudo-elements, the ring would be off-center. */
-    position: absolute;
-    left: -7px;
-    top: -7px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 2px solid var(--c);
-    animation: ping-ring 900ms ease-out forwards;
-}
-.ping span {
-    position: absolute;
-    left: 8px;
-    bottom: 6px;
-    padding: 0 4px;
-    border-radius: 3px;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-    color: var(--c);
-    font: 600 10px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    white-space: nowrap;
-    animation: ping-label 1500ms ease-out forwards;
-}
-@keyframes ping-ring {
-    from { transform: scale(0.5); opacity: 1; }
-    to { transform: scale(2.4); opacity: 0; }
-}
-@keyframes ping-label {
-    0% { transform: translateY(3px); opacity: 0; }
-    15% { transform: translateY(0); opacity: 1; }
-    70% { opacity: 1; }
-    100% { transform: translateY(-6px); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .ping::before { animation: ping-fade 900ms ease-out forwards; }
-    .ping span { animation: ping-fade 1500ms ease-out forwards; }
-    @keyframes ping-fade { from { opacity: 1; } to { opacity: 0; } }
-}
-
-/* Activity log: the latest 10 events, expandable */
 .dash[data-activity="collapsed"] .events > li:nth-child(n+11) { display: none; }
 .dash[data-activity="all"] .when-collapsed,
 .dash[data-activity="collapsed"] .when-expanded { display: none; }
-.link-button {
-    margin-top: 0.6em;
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    font-size: 0.8rem;
-    color: #000;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
-}
 
-/* Check history bubbles in the graph */
-/* The transparent stroke makes the bubbles easier to hover. */
-.g-bubble { fill: var(--ok); opacity: 0.6; stroke: transparent; stroke-width: 5; cursor: default; }
-.g-bubble-bad { fill: var(--error); opacity: 1; }
-.g-bubble:hover { opacity: 1; filter: brightness(0.75); }
+/* ---- Detail panel, sliding in from the right ---- */
 
-/* Tooltip for past check results */
-.tip {
-    position: fixed;
-    z-index: 10;
-    max-width: min(340px, calc(100vw - 16px));
-    padding: 0.45em 0.65em;
-    border-radius: 5px;
-    background: #18181b;
-    color: #e4e4e7;
-    font-size: 0.78rem;
-    line-height: 1.45;
-    pointer-events: none;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-}
-.tip[hidden] { display: none; }
-.tip-name { color: #fff; font-weight: 600; }
-.tip-time, .tip-state { color: #a1a1aa; }
-.tip-result { font-weight: 600; color: #4ade80; }
-.tip[data-ok="false"] .tip-result { color: #f87171; }
-.tip-error { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.72rem; }
-
-/* Streaks: passes or failures in a row, and the threshold to change state */
-.check-streak { width: 3.6em; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; }
-.g-streak { font-size: 10.5px; font-weight: 600; fill: var(--lvl); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.g-swatch { stroke-width: 2.5; stroke-linecap: round; }
-.tip-streak { color: #e4e4e7; }
-
-/* Latency chart in the graph's server nodes */
-.g-chart-label { font-size: 10px; fill: var(--muted); }
-.g-chart-grid { stroke: var(--line); stroke-dasharray: 2 3; }
-.g-chart-axis { stroke: var(--line); }
-.g-chart-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; opacity: 0.85; }
-/* The transparent stroke makes the points easier to hover. */
-.g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
-.g-chart-pt-bad { fill: var(--error); }
-.g-chart-pt:hover { filter: brightness(0.75); }
-
-/* Mini latency chart in the list view, opens the detail panel */
-.mini-chart {
-    display: block;
-    width: 100%;
-    padding: 0.4em 0.5em 0.3em;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: #fff;
-    font: inherit;
-    text-align: left;
-    color: inherit;
-    cursor: pointer;
-}
-.mini-chart:hover { border-color: #a1a1aa; }
-.mini-chart:hover .mini-chart-more { color: #000; }
-.mini-chart:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
-.mini-chart-head { display: flex; justify-content: space-between; gap: 1em; font-size: 0.72rem; color: var(--muted); }
-.mini-svg { display: block; width: 100%; height: 34px; margin-top: 0.2em; overflow: visible; }
-.mini-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.mini-axis { stroke: var(--line); vector-effect: non-scaling-stroke; }
-.mini-fail { stroke: var(--error); stroke-width: 2; vector-effect: non-scaling-stroke; }
-
-/* Graph server nodes open the detail panel */
-.g-server { cursor: pointer; }
-.g-server:hover .g-box { stroke: #a1a1aa; }
-.g-server.lvl-error:hover .g-box { stroke: var(--error); stroke-width: 1.5; }
-.g-server:focus { outline: none; }
-.g-server:focus-visible .g-box { stroke: #000; stroke-width: 2; }
-
-/* Detail panel, sliding in from the right */
 body.panel-open { overflow: hidden; }
 .panel { position: fixed; inset: 0; z-index: 20; }
 .panel-backdrop { position: absolute; inset: 0; background: rgba(24, 24, 27, 0.28); animation: panel-fade 150ms ease-out; }
@@ -418,11 +365,6 @@ body.panel-open { overflow: hidden; }
 .panel-close:hover { border-color: #000; }
 @keyframes panel-slide { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 @keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-    .panel-sheet, .panel-backdrop { animation: none; }
-}
-#pings { z-index: 30; }
-.tip { z-index: 40; }
 
 .detail h3 { margin: 1.5em 0 0.5em; font-size: 0.85rem; }
 .detail-head { display: flex; align-items: center; gap: 0.55em; padding-right: 2.5em; }
@@ -432,30 +374,21 @@ body.panel-open { overflow: hidden; }
 .facts dt { color: var(--muted); font-size: 0.75rem; }
 .facts dd { overflow-wrap: anywhere; }
 
-.large-chart { display: block; width: 100%; height: auto; }
-.axis-label { font-size: 11px; fill: var(--muted); }
-.legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
-.legend span { display: inline-flex; align-items: center; gap: 0.35em; }
-.swatch { width: 14px; height: 6px; flex: none; }
-.swatch line { stroke-width: 3; stroke-linecap: round; }
-
 .detail-check { padding: 0.7em 0; border-top: 1px solid var(--line); }
 .detail-check-head { display: flex; align-items: center; gap: 0.45em; }
-.detail-check-state { margin-left: auto; font-size: 0.78rem; font-weight: 600; color: var(--lvl); }
-.detail-streak { font-size: 0.75rem; color: var(--lvl); }
-.detail-hist { margin-top: 0.5em; justify-content: flex-start; }
+.detail-check-state { margin-left: auto; color: var(--lvl); font-size: 0.78rem; font-weight: 600; }
+.detail-streak { color: var(--lvl); font-size: 0.75rem; }
+.detail-hist { justify-content: flex-start; margin-top: 0.5em; }
 
 .results { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-.results th { text-align: left; font-weight: 600; color: var(--muted); padding: 0.3em 0.6em 0.3em 0; border-bottom: 1px solid var(--line); }
+.results th { padding: 0.3em 0.6em 0.3em 0; border-bottom: 1px solid var(--line); color: var(--muted); font-weight: 600; text-align: left; }
 .results td { padding: 0.3em 0.6em 0.3em 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .results td .swatch { vertical-align: middle; }
 .results .result { color: var(--lvl); font-weight: 600; white-space: nowrap; }
 .results time { white-space: nowrap; }
 
-/* A very light fill under the latency lines */
-.g-chart-area, .mini-area { stroke: none; opacity: 0.07; }
+/* ---- Copy buttons next to IDs and IPs ---- */
 
-/* Copy buttons next to IDs and IPs */
 .copy {
     display: inline-flex;
     align-items: center;
@@ -473,23 +406,102 @@ body.panel-open { overflow: hidden; }
     cursor: pointer;
 }
 .copy svg { width: 0.95em; height: 0.95em; fill: none; stroke: currentColor; stroke-width: 1.4; }
-.copy:hover, .copy:focus-visible { opacity: 1; color: #000; background: #f4f4f5; }
+.copy:hover, .copy:focus-visible { background: #f4f4f5; color: #000; opacity: 1; }
 .copy:focus-visible { outline: 2px solid #000; outline-offset: 0; }
-.copy.copied { opacity: 1; color: var(--ok); background: var(--ok-bg); }
-.copy.copy-failed { opacity: 1; color: var(--error); background: var(--error-bg); }
+
+/* ---- Overlays, above the panel: live check pings, copy confirmations and tooltips ---- */
+
+/* Pings and copy confirmations are positioned in page coordinates. */
+#pings { position: absolute; top: 0; left: 0; z-index: 30; width: 0; height: 0; pointer-events: none; }
+.ping { position: absolute; width: 0; height: 0; --c: var(--ok); }
+.ping-bad { --c: var(--error); }
+.ping::before {
+    content: "";
+    box-sizing: border-box; /* The page's reset doesn't apply to pseudo-elements, the ring would be off-center. */
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--c);
+    border-radius: 50%;
+    animation: ping-ring 900ms ease-out forwards;
+}
+.ping span {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    color: var(--c);
+    font: 600 10px/1.5 var(--mono);
+    white-space: nowrap;
+    animation: ping-label 1500ms ease-out forwards;
+}
+@keyframes ping-ring {
+    from { transform: scale(0.5); opacity: 1; }
+    to { transform: scale(2.4); opacity: 0; }
+}
+@keyframes ping-label {
+    0% { transform: translateY(3px); opacity: 0; }
+    15% { transform: translateY(0); opacity: 1; }
+    70% { opacity: 1; }
+    100% { transform: translateY(-6px); opacity: 0; }
+}
+
 .copy-note {
     position: absolute;
-    transform: translate(-50%, calc(-100% - 4px));
     padding: 0.1em 0.5em;
     border-radius: 4px;
     background: #18181b;
     color: #fff;
     font-size: 0.72rem;
     white-space: nowrap;
+    transform: translate(-50%, calc(-100% - 4px));
     animation: copy-note 1300ms ease-out forwards;
 }
 .copy-note-failed { background: var(--error); }
 @keyframes copy-note {
     0%, 75% { opacity: 1; }
     100% { opacity: 0; }
+}
+
+/* The tooltip of past check results is positioned in the viewport. */
+.tip {
+    position: fixed;
+    z-index: 40;
+    max-width: min(340px, calc(100vw - 16px));
+    padding: 0.45em 0.65em;
+    border-radius: 5px;
+    background: #18181b;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    color: #e4e4e7;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    pointer-events: none;
+}
+.tip[hidden] { display: none; }
+.tip-name { color: #fff; font-weight: 600; }
+.tip-time, .tip-state { color: #a1a1aa; }
+.tip-result { color: #4ade80; font-weight: 600; }
+.tip[data-ok="false"] .tip-result { color: #f87171; }
+.tip-error { font-family: var(--mono); font-size: 0.72rem; overflow-wrap: anywhere; }
+.tip-streak { color: #e4e4e7; }
+
+/* ---- Small screens and reduced motion ---- */
+
+@media (max-width: 600px) {
+    .group-head { flex-direction: column; }
+    .event { grid-template-columns: auto 1fr; }
+    .ev-dot { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live[data-state="on"] .live-dot { animation: none; }
+    .panel-sheet, .panel-backdrop { animation: none; }
+    .ping::before { animation: ping-fade 900ms ease-out forwards; }
+    .ping span { animation: ping-fade 1500ms ease-out forwards; }
+    @keyframes ping-fade { from { opacity: 1; } to { opacity: 0; } }
 }
