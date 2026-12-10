@@ -25,6 +25,8 @@ type Server struct {
 
 	staticFS fs.FS
 	template *template.Engine
+
+	routes []func(mux *http.ServeMux, t *template.Engine)
 }
 
 // Option is a functional option for the server.
@@ -86,6 +88,16 @@ func WithShutdownTimeout(timeout time.Duration) Option {
 func WithTemplateEngine(t *template.Engine) Option {
 	return func(s *Server) error {
 		s.template = t
+		return nil
+	}
+}
+
+// WithRoutes registers extra routes on the server. The function is called once the server is configured, with the
+// template engine the server uses. Patterns that are more specific than the built-in ones take precedence,
+// for example "GET /{$}" takes over the home page.
+func WithRoutes(register func(mux *http.ServeMux, t *template.Engine)) Option {
+	return func(s *Server) error {
+		s.routes = append(s.routes, register)
 		return nil
 	}
 }

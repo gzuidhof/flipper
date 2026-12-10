@@ -5,6 +5,7 @@
 {{ define "head" }}
 <title>{{ block "title" . }}{{ end }}</title>
 <link rel="stylesheet" href="/static/styles.css" />
+{{ block "page_head" . }}{{ end }}
 {{ end }}
 
 {{ define "body"}}

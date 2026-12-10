@@ -11,6 +11,7 @@ import (
 	"github.com/gzuidhof/flipper/buildinfo"
 	"github.com/gzuidhof/flipper/config"
 	"github.com/gzuidhof/flipper/config/cfgmodel"
+	"github.com/gzuidhof/flipper/dashboard"
 	"github.com/gzuidhof/flipper/heartbeat"
 	"github.com/gzuidhof/flipper/monitor"
 	"github.com/gzuidhof/flipper/notification"
@@ -20,11 +21,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func setupServer(cfg cfgmodel.ServerConfig, logger *slog.Logger) (*server.Server, error) {
+func setupServer(cfg cfgmodel.ServerConfig, logger *slog.Logger, dash *dashboard.Dashboard) (*server.Server, error) {
 	opts := []server.Option{
 		server.WithAddr(net.JoinHostPort(cfg.Host, fmt.Sprint(cfg.Port))),
 		server.WithShutdownTimeout(cfg.ShutdownTimeout),
 		server.WithLogger(logger),
+		server.WithRoutes(dash.RegisterRoutes),
 	}
 	if cfg.Assets != "" {
 		logger.Info("Using assets from disk.")
@@ -63,8 +65,15 @@ func Monitor(ctx context.Context, configFilepath string) error {
 		return fmt.Errorf("failed to create notifier: %w", err)
 	}
 
+	var monitorOpts []monitor.Option
+	var dash *dashboard.Dashboard
+	if cfg.Server.Enabled {
+		dash = dashboard.New(dashboard.NewMemoryStore(dashboard.DefaultMaxEvents), logger)
+		monitorOpts = append(monitorOpts, monitor.WithHooks(dash.Hooks()))
+	}
+
 	grp, ctx := errgroup.WithContext(ctx)
-	w, err := monitor.New(ctx, cfg, logger, notifier)
+	w, err := monitor.New(ctx, cfg, logger, notifier, monitorOpts...)
 	if err != nil {
 		return fmt.Errorf("failed to start monitors: %w", err)
 	}
@@ -77,7 +86,7 @@ func Monitor(ctx context.Context, configFilepath string) error {
 	})
 
 	if cfg.Server.Enabled {
-		server, setupErr := setupServer(cfg.Server, logger)
+		server, setupErr := setupServer(cfg.Server, logger, dash)
 		if setupErr != nil {
 			return fmt.Errorf("failed to create server: %w", setupErr)
 		}

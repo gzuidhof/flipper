@@ -28,6 +28,10 @@ func (s *Server) registerRoutes() {
 		}
 	}))
 
+	for _, register := range s.routes {
+		register(s.mux, s.template)
+	}
+
 	// 404 handler
 	// s.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 	// 	w.WriteHeader(http.StatusNotFound)
