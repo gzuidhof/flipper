@@ -134,7 +134,7 @@
         }
         storage.set("flipper.mode", mode);
     };
-    setMode(storage.get("flipper.mode") === "graph" ? "graph" : "list");
+    setMode(storage.get("flipper.mode") === "list" ? "list" : "graph");
 
     // The activity tab. The tabs are part of the live updates, so their selection is applied again after each.
     let activityTab = storage.get("flipper.activityTab") === "plans" ? "plans" : "all";

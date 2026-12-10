@@ -12,8 +12,8 @@
     <span class="live-dot"></span><span class="live-text">Connecting…</span>
 </span>
 <div class="mode" role="group" aria-label="View">
-    <button type="button" data-set-mode="list" aria-pressed="true">List</button>
-    <button type="button" data-set-mode="graph" aria-pressed="false">Graph</button>
+    <button type="button" data-set-mode="list" aria-pressed="false">List</button>
+    <button type="button" data-set-mode="graph" aria-pressed="true">Graph</button>
 </div>
 {{ end }}
 
@@ -28,7 +28,7 @@
 {{ end }}
 
 {{ define "content" }}
-<div class="dash" data-mode="list" data-activity="collapsed">
+<div class="dash" data-mode="graph" data-activity="collapsed">
     <div id="dashboard">{{ template "dashboard" . }}</div>
     <div id="pings" aria-hidden="true"></div>
     <div id="panel" class="panel" hidden>
