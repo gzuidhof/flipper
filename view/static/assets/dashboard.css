@@ -231,12 +231,14 @@
 .check-streak { width: 8ch; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; } /* "✕ 12/40", "✓ 999" */
 .check-hist { width: 30%; }
 .checks .check-error td { padding-top: 0; border-top: none; color: var(--error); overflow-wrap: anywhere; }
+.checks .check-note td { padding-top: 0; border-top: none; color: var(--lvl); font-size: 0.75rem; overflow-wrap: anywhere; }
+.check-note .icon-lock { display: inline-block; vertical-align: -0.1em; }
+/* An address and its copy button wrap together. */
+.chip-ip { display: inline-flex; align-items: baseline; white-space: nowrap; }
 
 /* Availability and certificates: only colored when they need attention. */
 .availability { color: #18181b; font-weight: 600; }
 .availability.lvl-warn, .availability.lvl-error { color: var(--lvl); }
-.cert { padding: 0 0.35em; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 0.7rem; }
-.cert.lvl-warn, .cert.lvl-error { border-color: currentColor; background: var(--lvl-bg); color: var(--lvl); }
 .cert-text.lvl-warn, .cert-text.lvl-error { color: var(--lvl); font-weight: 600; }
 
 /* History bars: one per past result, newest on the right. Also used in the detail panel. */

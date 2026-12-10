@@ -366,7 +366,8 @@ func TestRenderCharts(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(text), &results), text)
 	assert.Len(t, results["r"], 1)
 	// Certificates, availability and failing notifications.
-	assert.Contains(t, page.String(), `<span class="cert lvl-error"`)
+	// In the list, a certificate that needs attention is a line under its check.
+	assert.Contains(t, page.String(), `<tr class="check-note lvl-error" data-key="check-cert-g/1/health__ipv4">`)
 	assert.Contains(t, page.String(), "A certificate expires soon")
 	assert.Contains(t, page.String(), "Sending notifications is failing")
 	assert.Contains(t, page.String(), `title="5 of 6 checks passed">83.3%</strong> of checks passed in the last`)
@@ -411,11 +412,11 @@ func TestCertFor(t *testing.T) {
 
 	assert.Nil(t, certFor(state.Check{}, now))
 	assert.Equal(t, "ok", cert(30*24*time.Hour).Level)
-	assert.Equal(t, "cert 30d", cert(30*24*time.Hour).Label)
+	assert.Equal(t, "30 days", cert(30*24*time.Hour).Left)
 	assert.Equal(t, "warn", cert(10*24*time.Hour).Level)
 	assert.Equal(t, "error", cert(3*24*time.Hour).Level)
 	assert.Contains(t, cert(3*24*time.Hour).Title, "in 3 days")
-	assert.Equal(t, "cert expired", cert(-time.Hour).Label)
+	assert.Equal(t, "expired", cert(-time.Hour).Left)
 	assert.Equal(t, "error", cert(-time.Hour).Level)
 }
 

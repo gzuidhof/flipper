@@ -275,7 +275,7 @@
 {{ define "fip" }}
 <span class="chip{{ if .MovingTo }} chip-moving{{ end }}" data-key="fip-{{ .ID }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
     {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
-    <span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}
+    <span class="chip-ip"><span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}</span>
     {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
     {{ if .DefaultTarget }}<span class="default-target" title="Default target when all servers are healthy: {{ .DefaultTarget }}">default {{ .DefaultTarget }}</span>{{ end }}
 </span>
@@ -304,7 +304,7 @@
         <tbody>
         {{ range .Checks }}
         <tr class="lvl-{{ .Level }}" data-key="check-{{ .Key }}">
-            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ if eq . "ipv4" }}v4{{ else if eq . "ipv6" }}v6{{ else }}{{ . }}{{ end }}</span>{{ end }}{{ with .Cert }} <span class="cert lvl-{{ .Level }}" title="{{ .Title }}">{{ .Label }}</span>{{ end }}</td>
+            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ if eq . "ipv4" }}v4{{ else if eq . "ipv6" }}v6{{ else }}{{ . }}{{ end }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
@@ -314,6 +314,10 @@
         {{ if .LastError }}
         <tr class="check-error" data-key="check-error-{{ .Key }}"><td colspan="4"><code>{{ .LastError }}</code></td></tr>
         {{ end }}
+        {{/* The certificate only shows here when it needs attention; the detail panel always shows it. */}}
+        {{ $key := .Key }}{{ with .Cert }}{{ if ne .Level "ok" }}
+        <tr class="check-note lvl-{{ .Level }}" data-key="check-cert-{{ $key }}"><td colspan="4"><span class="icon-lock" aria-hidden="true"></span> {{ .Title }}</td></tr>
+        {{ end }}{{ end }}
         {{ end }}
         </tbody>
     </table>
