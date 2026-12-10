@@ -3,6 +3,7 @@ package dashboard
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gzuidhof/flipper/config/cfgmodel"
 	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/plan"
@@ -39,6 +41,11 @@ func TestHandlers(t *testing.T) {
 	d := New(state.NewMemoryStore(0), slog.Default())
 	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock", ReadOnly: true})
 	d.recorder.StateUpdated("g", testState("2"))
+	p := plan.Plan{ID: uuid.MustParse("0d4c0ffe-0000-4000-8000-000000000000"),
+		Actions: []plan.ReassignFloatingIPAction{{FloatingIPID: "100", ServerID: "1"}}}
+	d.recorder.PlanComputed("g", p)
+	d.recorder.PlanStarted("g", p)
+	d.recorder.PlanExecuted("g", p, time.Now(), errors.New("provider said no"))
 
 	mux := http.NewServeMux()
 	d.RegisterRoutes(mux, template.NewEmbedded())
@@ -62,6 +69,10 @@ func TestHandlers(t *testing.T) {
 	assert.Contains(t, page, "1 of 2 servers unhealthy")
 	assert.Contains(t, page, "read-only")
 	assert.Contains(t, page, `<svg class="graph"`)
+	// The plan, in the plans tab.
+	assert.Contains(t, page, `>0d4c0ffe<`)
+	assert.Contains(t, page, "provider said no")
+	assert.Contains(t, page, `<script src="/static/dashboard.js`)
 
 	assert.Contains(t, get("/v1/state"), `"display_name": "My Group"`)
 
@@ -213,4 +224,40 @@ func TestSmoothPathStaysWithinPoints(t *testing.T) {
 		assert.GreaterOrEqual(t, nums[i], 0.0, path)
 		assert.LessOrEqual(t, nums[i], 10.0, path)
 	}
+}
+
+func TestBuildPlans(t *testing.T) {
+	t.Parallel()
+	at := func(sec int) time.Time { return time.Date(2026, 1, 1, 0, 0, sec, 0, time.UTC) }
+	groups := []state.Group{
+		{
+			ID: "a", DisplayName: "A", ReadOnly: true,
+			Servers:        []state.Server{{ID: "1", Status: "healthy"}, {ID: "2", Status: "unhealthy"}},
+			PendingActions: []state.Action{{FloatingIPID: "f", FromServerID: "2", ServerID: "1"}},
+		},
+		{
+			ID: "b", DisplayName: "B",
+			Plans: []state.PlanRecord{
+				{ID: "p1", Status: state.PlanExecuted, Started: at(1), Duration: time.Millisecond},
+				{ID: "p2", Status: state.PlanFailed, Started: at(3), Error: "boom"},
+				{ID: "p3", Status: state.PlanExecuting, Started: at(2)},
+			},
+		},
+	}
+
+	plans := buildPlans(groups)
+	keys := make([]string, 0, len(plans))
+	for _, p := range plans {
+		keys = append(keys, p.Key)
+	}
+	// Pending plans first, then the executed ones, newest first.
+	assert.Equal(t, []string{"pending-a", "plan-p2", "plan-p3", "plan-p1"}, keys)
+
+	assert.Equal(t, "read-only", plans[0].Status)
+	assert.Equal(t, 1, plans[0].Step)
+	assert.Equal(t, "error", plans[0].Actions[0].FromLevel)
+	assert.Equal(t, "ok", plans[0].Actions[0].ToLevel)
+	assert.Equal(t, "Failed", plans[1].Label)
+	assert.Equal(t, 3, plans[1].Step)
+	assert.Equal(t, 2, plans[2].Step)
 }

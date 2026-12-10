@@ -112,9 +112,9 @@ type GraphEdge struct {
 	Level string
 	// Pending is true for a reassignment that is about to happen (or would, for read-only groups).
 	Pending bool
-	// Home is true for the thin line to the server a floating IP points at when every server is healthy, drawn
-	// while it points elsewhere.
-	Home bool
+	// Default is true for the thin line to a floating IP's default target (where it points when every server is
+	// healthy), drawn while it points elsewhere.
+	Default bool
 }
 
 func buildGraph(gv GroupView) Graph {
@@ -242,15 +242,15 @@ func buildGraph(gv GroupView) Graph {
 }
 
 // buildEdges draws a line from every floating IP to the server it points at, a dashed one to the server it is
-// about to be moved to, and a thin one to its home server if it is away from it. Lines into a server are spread
+// about to be moved to, and a thin one to its default target if it points elsewhere. Lines into a server are spread
 // over its left side, in the order of their sources.
 func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 	type edge struct {
-		from    GraphBox
-		to      *GraphBox
-		level   string
-		pending bool
-		home    bool
+		from      GraphBox
+		to        *GraphBox
+		level     string
+		pending   bool
+		isDefault bool
 	}
 	var edges []edge
 	for _, f := range g.FloatingIPs {
@@ -259,8 +259,9 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 		} else if f.TargetID != "" && g.Outside != nil {
 			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, level: "unknown"})
 		}
-		if i, ok := serverIndex[f.HomeID]; ok && f.HomeID != f.TargetID && f.MovingTo != g.Servers[i].Server.Name {
-			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: "unknown", home: true})
+		if i, ok := serverIndex[f.DefaultTargetID]; ok && f.DefaultTargetID != f.TargetID &&
+			f.MovingTo != g.Servers[i].Server.Name {
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: "unknown", isDefault: true})
 		}
 		if f.MovingTo == "" {
 			continue
@@ -289,14 +290,14 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 				Path:    fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, x1+dx, y1, x2-dx, y2, x2, y2),
 				Level:   e.level,
 				Pending: e.pending,
-				Home:    e.home,
+				Default: e.isDefault,
 			}
 		}
 	}
-	// Home lines at the bottom, pending lines on top.
+	// Default target lines at the bottom, pending lines on top.
 	layer := func(e GraphEdge) int {
 		switch {
-		case e.Home:
+		case e.Default:
 			return 0
 		case e.Pending:
 			return 2

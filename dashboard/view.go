@@ -36,6 +36,8 @@ type PageData struct {
 	Stats   Stats
 	Groups  []GroupView
 	Events  []state.Event
+	// Plans are the pending and recent plans of all groups, for the activity log.
+	Plans []PlanView
 }
 
 // Stats are totals over all groups.
@@ -78,8 +80,8 @@ type FloatingIPView struct {
 	state.FloatingIP
 	// MovingTo is the name of the server the floating IP is about to be reassigned to, if any.
 	MovingTo string
-	// AwayFrom is the name of the floating IP's home server while it points at another server, else empty.
-	AwayFrom string
+	// DefaultTarget is the name of the floating IP's default target while it points at another server, else empty.
+	DefaultTarget string
 }
 
 // CheckView is a health check prepared for display.
@@ -175,6 +177,7 @@ func buildPage(version string, groups []state.Group, events []state.Event) PageD
 		Version: version,
 		Overall: Badge{Level: "ok", Text: "All systems healthy"},
 		Events:  events,
+		Plans:   buildPlans(groups),
 	}
 
 	slices.SortStableFunc(groups, func(a, b state.Group) int {
@@ -233,8 +236,8 @@ func buildGroupView(g state.Group) GroupView {
 	}
 	for _, f := range g.FloatingIPs {
 		fv := FloatingIPView{FloatingIP: f, MovingTo: movingTo[f.ID]}
-		if f.HomeID != "" && f.HomeID != f.TargetID {
-			fv.AwayFrom = g.ServerName(f.HomeID)
+		if f.DefaultTargetID != "" && f.DefaultTargetID != f.TargetID {
+			fv.DefaultTarget = g.ServerName(f.DefaultTargetID)
 		}
 		switch {
 		case f.TargetID == "":
@@ -293,6 +296,8 @@ func formatLatency(d time.Duration) string {
 	switch {
 	case d <= 0:
 		return ""
+	case d < 100*time.Microsecond:
+		return "<0.1 ms"
 	case d < 10*time.Millisecond:
 		return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond))
 	case d < time.Second:

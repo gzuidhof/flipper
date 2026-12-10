@@ -212,7 +212,7 @@
 .chip .mono { color: var(--muted); font-size: 0.75rem; }
 .chip-moving { background: var(--warn-bg); outline: 1px dashed var(--warn); }
 .moving { color: var(--warn); font-weight: 600; }
-.away { color: var(--muted); font-size: 0.75rem; }
+.default-target { color: var(--muted); font-size: 0.75rem; }
 
 .checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
 .checks td { padding: 0.3em 0; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -259,8 +259,8 @@
 
 .g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
 .g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
-/* The thin line to a floating IP's home server, while it points elsewhere. */
-.g-edge.g-home { stroke: #a1a1aa; stroke-width: 1; opacity: 0.8; }
+/* The thin, faint line to a floating IP's default target, while it points elsewhere. */
+.g-edge.g-default { stroke: #a1a1aa; stroke-width: 1; opacity: 0.45; }
 
 .g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
 .g-node.lvl-error .g-box { stroke: var(--error); }
@@ -292,7 +292,7 @@
 .graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
 .legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
 .legend-line.legend-pending { margin-left: 1em; border-top: 2px dashed var(--warn); }
-.legend-line.legend-home { margin-left: 1em; border-top: 1px solid #a1a1aa; }
+.legend-line.legend-default { margin-left: 1em; border-top: 1px solid rgba(161, 161, 170, 0.6); }
 
 /* ---- Latency charts: in graph nodes and the detail panel ---- */
 
@@ -314,7 +314,52 @@
 .swatch { flex: none; width: 14px; height: 6px; }
 .swatch line { stroke-width: 3; stroke-linecap: round; }
 
-/* ---- Activity log: the latest 10 events, expandable ---- */
+/* ---- Activity log: all events (the latest 10, expandable) and plans, in tabs ---- */
+
+.activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5em 1em; }
+.tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+.tabs button {
+    padding: 0.15em 0.7em;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.tabs button:hover { color: #000; }
+.tabs button[aria-selected="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.tabs button:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
+.tab-count { margin-left: 0.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dash[data-activity-tab="plans"] .activity-all,
+.dash:not([data-activity-tab="plans"]) .activity-plans { display: none; }
+
+.plans { margin-top: 0.6em; list-style: none; }
+.plan { padding: 0.75em 0; border-top: 1px solid var(--line); }
+.plan:first-child { border-top: none; }
+.plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.6em; }
+.plan-id { font-size: 0.72rem; }
+
+/* Progress of a plan: planned, executing, executed or failed. */
+.plan-steps { display: flex; align-items: center; margin: 0.55em 0 0.45em; list-style: none; color: #a1a1aa; font-size: 0.72rem; }
+.plan-steps li { display: inline-flex; align-items: center; gap: 0.35em; }
+.plan-steps li::before { content: ""; width: 0.5em; height: 0.5em; border: 1.5px solid currentColor; border-radius: 50%; }
+.plan-steps li + li::after { order: -1; content: ""; width: 1.6em; margin-right: 0.35em; border-top: 1.5px solid var(--line); }
+.plan-steps li.done { color: #3f3f46; }
+.plan-steps li.done::before { background: currentColor; }
+.plan-steps li.current, .plan-steps li.last { color: var(--lvl); font-weight: 600; }
+.plan-steps li.current::before { animation: step-pulse 1.2s ease-in-out infinite; }
+@keyframes step-pulse { 50% { opacity: 0.3; } }
+
+/* The moves of a plan: floating IP, from server, to server. */
+.plan-moves { display: grid; gap: 0.3em; list-style: none; }
+.plan-moves li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.55em; }
+.plan-server { display: inline-flex; align-items: center; gap: 0.35em; font-size: 0.8rem; }
+.plan-server.lvl-error { color: var(--error); }
+.plan-arrow { width: 22px; height: 10px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
 
 .events { margin-top: 0.6em; list-style: none; }
 .event {
@@ -504,6 +549,7 @@ body.panel-open { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
     .live[data-state="on"] .live-dot { animation: none; }
+    .plan-steps li.current::before { animation: none; }
     .panel-sheet, .panel-backdrop { animation: none; }
     .ping::before { animation: ping-fade 900ms ease-out forwards; }
     .ping span { animation: ping-fade 1500ms ease-out forwards; }

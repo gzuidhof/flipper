@@ -24,6 +24,8 @@ type Hooks interface {
 	// PlanComputed is called with the plan the healthkeeper wants applied after a health check result.
 	// An empty plan means every floating IP is where it should be.
 	PlanComputed(groupID string, p plan.Plan)
+	// PlanStarted is called right before a plan is executed.
+	PlanStarted(groupID string, p plan.Plan)
 	// PlanExecuted is called after a plan was executed, err is nil if it succeeded.
 	PlanExecuted(groupID string, p plan.Plan, started time.Time, err error)
 }
@@ -47,6 +49,9 @@ func (NoopHooks) ServerChecked(string, checker.ServerCheckUpdate) {}
 
 // PlanComputed does nothing.
 func (NoopHooks) PlanComputed(string, plan.Plan) {}
+
+// PlanStarted does nothing.
+func (NoopHooks) PlanStarted(string, plan.Plan) {}
 
 // PlanExecuted does nothing.
 func (NoopHooks) PlanExecuted(string, plan.Plan, time.Time, error) {}

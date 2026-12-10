@@ -64,7 +64,14 @@
 {{ range .Groups }}{{ template "group" . }}{{ end }}
 
 <section class="card activity">
-    <h2>Activity</h2>
+    <div class="activity-head">
+        <h2>Activity</h2>
+        <div class="tabs" role="tablist" aria-label="Activity">
+            <button type="button" role="tab" data-activity-tab="all">All</button>
+            <button type="button" role="tab" data-activity-tab="plans">Plans{{ with .Plans }} <span class="tab-count">{{ len . }}</span>{{ end }}</button>
+        </div>
+    </div>
+    <div class="activity-all" role="tabpanel">
     {{ if .Events }}
     <ol class="events">
         {{ range .Events }}
@@ -88,7 +95,43 @@
     {{ else }}
     <p class="muted">Nothing happened yet.</p>
     {{ end }}
+    </div>
+    <div class="activity-plans" role="tabpanel">
+    {{ if .Plans }}
+    <ol class="plans">{{ range .Plans }}{{ template "plan" . }}{{ end }}</ol>
+    {{ else }}
+    <p class="muted">No plans yet. Flipper makes a plan when floating IPs need to move.</p>
+    {{ end }}
+    </div>
 </section>
+{{ end }}
+
+{{/* "plan" draws a plan: its progress and the floating IPs it moves, with the current health of the servers. */}}
+{{ define "plan" }}
+<li class="plan lvl-{{ .Level }}" data-key="{{ .Key }}">
+    <div class="plan-head">
+        <span class="badge">{{ .Label }}</span>
+        <span class="ev-group">{{ .GroupName }}</span>
+        <span class="muted small-text">{{ if .Started.IsZero }}not started{{ else }}{{ template "ago" .Started }}{{ with .Duration }}, took {{ . }}{{ end }}{{ end }}</span>
+        {{ with .ID }}<span class="plan-id mono muted" title="Plan {{ . }}">{{ substr 0 8 . }}</span>{{ template "copy" . }}{{ end }}
+    </div>
+    <ol class="plan-steps" aria-label="Progress">
+        <li class="done">Planned</li>
+        <li class="{{ if ge .Step 2 }}done{{ end }}{{ if eq .Step 2 }} current{{ end }}">Executing</li>
+        <li class="{{ if ge .Step 3 }}done last{{ end }}">{{ if eq .Status "failed" }}Failed{{ else }}Executed{{ end }}</li>
+    </ol>
+    <ul class="plan-moves">
+        {{ range .Actions }}
+        <li>
+            <span class="chip">{{ .FloatingIPName }} <span class="mono">{{ .IP }}</span></span>
+            <span class="plan-server lvl-{{ or .FromLevel "unknown" }}"><span class="dot"></span>{{ or .FromServerName "unassigned" }}</span>
+            <svg class="plan-arrow" viewBox="0 0 24 10" aria-label="moves to"><path d="M1 5h20M16 1.5l5 3.5-5 3.5"></path></svg>
+            <span class="plan-server lvl-{{ or .ToLevel "unknown" }}"><span class="dot"></span>{{ .ServerName }}</span>
+        </li>
+        {{ end }}
+    </ul>
+    {{ if .Error }}<pre class="text-error">{{ .Error }}</pre>{{ end }}
+</li>
 {{ end }}
 
 {{ define "group" }}
@@ -164,7 +207,7 @@
     {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
     <span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}
     {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
-    {{ if .AwayFrom }}<span class="away" title="Points here while its home server {{ .AwayFrom }} is unavailable">home {{ .AwayFrom }}</span>{{ end }}
+    {{ if .DefaultTarget }}<span class="default-target" title="Default target when all servers are healthy: {{ .DefaultTarget }}">default {{ .DefaultTarget }}</span>{{ end }}
 </span>
 {{ end }}
 
@@ -230,7 +273,7 @@
 {{ if or .FloatingIPs .Servers }}
 <div class="graph-scroll">
 <svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
-    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Home }} g-home{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
+    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
 
     {{ range .FloatingIPs }}
     <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})">
@@ -301,7 +344,7 @@
 <p class="graph-legend muted">
     <span class="legend-line"></span> points at
     <span class="legend-line legend-pending"></span> about to move
-    <span class="legend-line legend-home"></span> home, when all servers are healthy
+    <span class="legend-line legend-default"></span> default target when all servers are healthy
 </p>
 {{ else }}
 <p class="muted">Nothing to draw yet.</p>

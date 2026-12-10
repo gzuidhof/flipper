@@ -20,6 +20,9 @@ import (
 // historySize is the number of check results kept per check.
 const historySize = 40
 
+// planHistorySize is the number of plans kept per group.
+const planHistorySize = 25
+
 // Recorder turns what the monitor does into group snapshots and events, and writes them to a Store.
 // It implements monitor.Hooks.
 type Recorder struct {
@@ -145,7 +148,7 @@ func (r *Recorder) ResourcesPolled(groupID string, at time.Time, err error) {
 func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 	servers := state.ServersAsSlice()
 	flips := state.FloatingIPsAsSlice()
-	homes := homeServers(state)
+	defaults := defaultTargets(state)
 
 	r.update(groupID, func(g *Group) []Event {
 		prev := g.Clone()
@@ -160,7 +163,7 @@ func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 		g.FloatingIPs = make([]FloatingIP, 0, len(flips))
 		for _, f := range flips {
 			fip := floatingIPFromResource(f)
-			fip.HomeID = homes[fip.ID]
+			fip.DefaultTargetID = defaults[fip.ID]
 			g.FloatingIPs = append(g.FloatingIPs, fip)
 		}
 
@@ -247,23 +250,37 @@ func (r *Recorder) PlanComputed(groupID string, p plan.Plan) {
 	})
 }
 
-// PlanExecuted records an executed plan.
+// PlanStarted records a plan that starts executing.
+func (r *Recorder) PlanStarted(groupID string, p plan.Plan) {
+	r.update(groupID, func(g *Group) []Event {
+		g.Plans = append(g.Plans, PlanRecord{
+			ID: p.ID.String(), Status: PlanExecuting, Started: r.now(), Actions: resolveActions(g, p),
+		})
+		if over := len(g.Plans) - planHistorySize; over > 0 {
+			g.Plans = slices.Delete(g.Plans, 0, over)
+		}
+		return nil
+	})
+}
+
+// PlanExecuted records the outcome of a plan.
 func (r *Recorder) PlanExecuted(groupID string, p plan.Plan, started time.Time, err error) {
 	r.update(groupID, func(g *Group) []Event {
-		rec := &PlanRecord{
-			ID:       p.ID.String(),
-			Started:  started,
-			Duration: r.now().Sub(started),
-			Actions:  resolveActions(g, p),
+		rec := g.plan(p.ID.String())
+		if rec == nil {
+			// The start was not recorded, e.g. because the group started in between.
+			g.Plans = append(g.Plans, PlanRecord{ID: p.ID.String(), Started: started, Actions: resolveActions(g, p)})
+			rec = &g.Plans[len(g.Plans)-1]
 		}
-		g.LastPlan = rec
+		rec.Duration = r.now().Sub(started)
+		rec.Status = PlanExecuted
 
 		lines := make([]string, 0, len(rec.Actions))
 		for _, a := range rec.Actions {
 			lines = append(lines, a.String())
 		}
 		if err != nil {
-			rec.Error = err.Error()
+			rec.Status, rec.Error = PlanFailed, err.Error()
 			return []Event{{Level: LevelError, Message: "Failed to execute plan.",
 				Detail: strings.Join(append(lines, "Error: "+err.Error()), "\n")}}
 		}

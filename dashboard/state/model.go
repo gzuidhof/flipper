@@ -36,8 +36,8 @@ type Group struct {
 	// PendingActions are the reassignments the monitor currently wants to make.
 	// Empty when every floating IP is where it should be.
 	PendingActions []Action `json:"pending_actions"`
-	// LastPlan is the last plan that was executed, nil if none was.
-	LastPlan *PlanRecord `json:"last_plan,omitempty"`
+	// Plans are the most recent plans that were executed or are executing, oldest first.
+	Plans []PlanRecord `json:"plans"`
 }
 
 // CheckConfig is the configuration of a health check, as far as it is useful to show.
@@ -125,8 +125,9 @@ type FloatingIP struct {
 	ResourceIndex int    `json:"resource_index"`
 	// TargetID is the ID of the server the floating IP points at, empty if unassigned.
 	TargetID string `json:"target_id,omitempty"`
-	// HomeID is the ID of the server the floating IP points at when every server is healthy, empty if it has none.
-	HomeID string `json:"home_id,omitempty"`
+	// DefaultTargetID is the ID of the server the floating IP points at when every server is healthy, empty if it
+	// has none.
+	DefaultTargetID string `json:"default_target_id,omitempty"`
 }
 
 // Action is a reassignment of a floating IP to a server. Names are resolved when the action is recorded.
@@ -142,11 +143,32 @@ type Action struct {
 
 // PlanRecord is a plan that was executed.
 type PlanRecord struct {
-	ID       string        `json:"id"`
-	Started  time.Time     `json:"started"`
+	ID      string     `json:"id"`
+	Status  PlanStatus `json:"status"`
+	Started time.Time  `json:"started"`
+	// Duration is how long the plan took, zero while it is executing.
 	Duration time.Duration `json:"duration"`
-	Actions  []Action      `json:"actions"`
-	Error    string        `json:"error,omitempty"`
+	// Actions are resolved when the plan starts, so they describe where the floating IPs pointed before.
+	Actions []Action `json:"actions"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// PlanStatus is the status of a plan that was handed to the provider.
+type PlanStatus string
+
+// Plan statuses.
+const (
+	PlanExecuting PlanStatus = "executing"
+	PlanExecuted  PlanStatus = "executed"
+	PlanFailed    PlanStatus = "failed"
+)
+
+// LastPlan returns the most recent plan, nil if there is none.
+func (g Group) LastPlan() *PlanRecord {
+	if len(g.Plans) == 0 {
+		return nil
+	}
+	return &g.Plans[len(g.Plans)-1]
 }
 
 // Level is the severity of an event.
@@ -184,10 +206,9 @@ func (g Group) Clone() Group {
 			g.Servers[i].Checks[j].History = slices.Clone(g.Servers[i].Checks[j].History)
 		}
 	}
-	if g.LastPlan != nil {
-		p := *g.LastPlan
-		p.Actions = slices.Clone(p.Actions)
-		g.LastPlan = &p
+	g.Plans = slices.Clone(g.Plans)
+	for i := range g.Plans {
+		g.Plans[i].Actions = slices.Clone(g.Plans[i].Actions)
 	}
 	return g
 }
@@ -205,6 +226,15 @@ func (g *Group) floatingIP(id string) *FloatingIP {
 	for i := range g.FloatingIPs {
 		if g.FloatingIPs[i].ID == id {
 			return &g.FloatingIPs[i]
+		}
+	}
+	return nil
+}
+
+func (g *Group) plan(id string) *PlanRecord {
+	for i := range g.Plans {
+		if g.Plans[i].ID == id {
+			return &g.Plans[i]
 		}
 	}
 	return nil

@@ -176,6 +176,7 @@ func (g *Group) Start(ctx context.Context) error {
 				notificationtemplate.RenderPlanExecution(g.cfg, action.State, action.Plan),
 			)
 
+			g.hooks.PlanStarted(g.cfg.ID, action.Plan)
 			planStarted := time.Now()
 			err := g.executePlan(ctx, logger, action.State, action.Plan)
 			g.hooks.PlanExecuted(g.cfg.ID, action.Plan, planStarted, err)

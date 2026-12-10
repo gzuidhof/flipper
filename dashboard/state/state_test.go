@@ -117,6 +117,13 @@ func TestRecorder(t *testing.T) {
 	require.Len(t, g.PendingActions, 1)
 	assert.Equal(t, "fip (192.0.2.1): server-2 → server-1", g.PendingActions[0].String())
 
+	r.PlanStarted("g", p)
+	groups, err = store.Groups(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, groups[0].LastPlan())
+	assert.Equal(t, PlanExecuting, groups[0].LastPlan().Status)
+	assert.Equal(t, "server-2", groups[0].LastPlan().Actions[0].FromServerName)
+
 	r.PlanExecuted("g", p, time.Now(), nil)
 	r.StateUpdated("g", testState("1"))
 
@@ -130,8 +137,10 @@ func TestRecorder(t *testing.T) {
 	require.NoError(t, err)
 	g = groups[0]
 	assert.Empty(t, g.PendingActions)
-	require.NotNil(t, g.LastPlan)
-	assert.Empty(t, g.LastPlan.Error)
+	require.Len(t, g.Plans, 1)
+	assert.Equal(t, PlanExecuted, g.LastPlan().Status)
+	assert.Empty(t, g.LastPlan().Error)
+	assert.Positive(t, g.LastPlan().Duration)
 	assert.Empty(t, g.PollError)
 
 	assert.Equal(t, []string{
@@ -145,7 +154,7 @@ func TestRecorder(t *testing.T) {
 	assert.Positive(t, listener.changes)
 }
 
-func TestHomeServers(t *testing.T) {
+func TestDefaultTargets(t *testing.T) {
 	t.Parallel()
 	server := func(id int64, index int, status resource.Status) *resource.WithStatus[resource.Server] {
 		return resource.NewWithStatus(resource.Server{
@@ -159,12 +168,12 @@ func TestHomeServers(t *testing.T) {
 			IP: netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", id)), CurrentTarget: target,
 		}
 	}
-	// Server 2 is down, so fip-101 failed over to server 1. Its home is still server 2.
+	// Server 2 is down, so fip-101 failed over to server 1. Its default target is still server 2.
 	s := plan.NewState(
 		[]resource.FloatingIP{flip(100, 0, "1"), flip(101, 1, "1"), flip(102, 0, "99")},
 		[]*resource.WithStatus[resource.Server]{server(1, 0, resource.StatusHealthy), server(2, 1, resource.StatusUnhealthy)},
 	)
-	assert.Equal(t, map[string]string{"100": "1", "101": "2"}, homeServers(s))
+	assert.Equal(t, map[string]string{"100": "1", "101": "2"}, defaultTargets(s))
 	// The state itself is not changed.
 	assert.Equal(t, "1", s.FloatingIPs["101"].CurrentTarget)
 	assert.True(t, s.Servers["2"].IsUnhealthy())

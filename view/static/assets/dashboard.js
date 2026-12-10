@@ -81,9 +81,25 @@
         storage.set("flipper.mode", mode);
     };
     setMode(storage.get("flipper.mode") === "graph" ? "graph" : "list");
+
+    // The activity tab. The tabs are part of the live updates, so their selection is applied again after each.
+    let activityTab = storage.get("flipper.activityTab") === "plans" ? "plans" : "all";
+    const applyActivityTab = () => {
+        dash.dataset.activityTab = activityTab;
+        for (const b of dash.querySelectorAll("[data-activity-tab]")) {
+            b.setAttribute("aria-selected", String(b.dataset.activityTab === activityTab));
+        }
+    };
+    applyActivityTab();
     document.addEventListener("click", (e) => {
         const mode = e.target.closest("[data-set-mode]");
         if (mode) setMode(mode.dataset.setMode);
+        const tab = e.target.closest("button[data-activity-tab]");
+        if (tab) {
+            activityTab = tab.dataset.activityTab;
+            storage.set("flipper.activityTab", activityTab);
+            applyActivityTab();
+        }
         if (e.target.closest("[data-toggle-activity]")) {
             dash.dataset.activity = dash.dataset.activity === "all" ? "collapsed" : "all";
         }
@@ -119,7 +135,7 @@
             }
         }
     };
-    const refresh = () => { localize(); tick(); };
+    const refresh = () => { localize(); tick(); applyActivityTab(); };
     refresh();
     setInterval(tick, 1000);
 
