@@ -1,0 +1,233 @@
+{{ template "simple_layout" . }}
+
+{{ define "title" }}Flipper{{ end }}
+
+{{ define "page_head" }}
+<link rel="stylesheet" href="/static/dashboard.css" />
+<noscript><meta http-equiv="refresh" content="10" /></noscript>
+{{ end }}
+
+{{ define "content" }}
+<div class="dash">
+    <div class="dash-bar">
+        <span id="live" class="live" data-state="connecting">
+            <span class="live-dot"></span><span class="live-text">Connecting…</span>
+        </span>
+        <span class="muted">Flipper <span class="mono">{{ .Version }}</span> · <a href="/v1/state">JSON</a></span>
+    </div>
+    <div id="dashboard">{{ template "dashboard" . }}</div>
+</div>
+<script>
+(() => {
+    const live = document.getElementById("live");
+    const target = document.getElementById("dashboard");
+    const setLive = (state, text) => {
+        live.dataset.state = state;
+        live.querySelector(".live-text").textContent = text;
+    };
+
+    const fmtDur = (s) => {
+        if (s < 60) return s + "s";
+        if (s < 3600) return Math.floor(s / 60) + "m";
+        if (s < 86400) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+        return Math.floor(s / 86400) + "d " + Math.floor((s % 86400) / 3600) + "h";
+    };
+    const tick = () => {
+        const now = Date.now();
+        for (const el of target.querySelectorAll("time[data-ago]")) {
+            const s = Math.max(0, Math.round((now - Date.parse(el.dateTime)) / 1000));
+            el.textContent = el.dataset.ago === "dur" ? fmtDur(s) : s < 3 ? "just now" : fmtDur(s) + " ago";
+        }
+    };
+    const localize = () => {
+        const today = new Date().toDateString();
+        for (const el of target.querySelectorAll("time[datetime]")) {
+            const d = new Date(el.dateTime);
+            el.title = d.toLocaleString();
+            if (el.hasAttribute("data-clock")) {
+                el.textContent = d.toDateString() === today
+                    ? d.toLocaleTimeString()
+                    : d.toLocaleDateString() + " " + d.toLocaleTimeString();
+            }
+        }
+    };
+    const refresh = () => { localize(); tick(); };
+    refresh();
+    setInterval(tick, 1000);
+
+    if (!("EventSource" in window)) {
+        setLive("off", "Live updates unavailable");
+        return;
+    }
+    const es = new EventSource("/v1/state/stream");
+    es.addEventListener("open", () => setLive("on", "Live"));
+    es.addEventListener("error", () => setLive("off", "Reconnecting…"));
+    es.addEventListener("update", (e) => {
+        target.innerHTML = e.data;
+        refresh();
+        setLive("on", "Live");
+    });
+})();
+</script>
+{{ end }}
+
+{{/* "lvl" maps a health status to a style level. */}}
+{{ define "lvl" }}{{ if eq . "healthy" }}ok{{ else if eq . "unhealthy" }}error{{ else }}unknown{{ end }}{{ end }}
+
+{{/* "ago" renders a time relative to now, updated every second by the script. */}}
+{{ define "ago" }}{{ if .IsZero }}never{{ else }}<time datetime="{{ .UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ago>{{ ago . }} ago</time>{{ end }}{{ end }}
+
+{{/* "dur" renders the time elapsed since the given time. */}}
+{{ define "dur" }}{{ if not .IsZero }}<time datetime="{{ .UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ago="dur">{{ ago . }}</time>{{ end }}{{ end }}
+
+{{ define "dashboard" }}
+<section class="overview lvl-{{ .Overall.Level }}">
+    <div class="overall">
+        <span class="dot"></span>
+        <h2>{{ .Overall.Text }}</h2>
+    </div>
+    <dl class="stats">
+        <div><dt>Servers healthy</dt><dd>{{ .Stats.Healthy }}<span class="muted">/{{ .Stats.Servers }}</span></dd></div>
+        <div class="{{ if .Stats.Unhealthy }}lvl-error{{ end }}"><dt>Unhealthy</dt><dd>{{ .Stats.Unhealthy }}</dd></div>
+        <div><dt>Floating IPs</dt><dd>{{ .Stats.FloatingIPs }}</dd></div>
+        <div class="{{ if .Stats.Pending }}lvl-warn{{ end }}"><dt>Pending moves</dt><dd>{{ .Stats.Pending }}</dd></div>
+        <div><dt>Groups</dt><dd>{{ .Stats.Groups }}</dd></div>
+    </dl>
+</section>
+
+{{ range .Groups }}{{ template "group" . }}{{ end }}
+
+<section class="card activity">
+    <h2>Activity</h2>
+    {{ if .Events }}
+    <ol class="events">
+        {{ range .Events }}
+        <li class="event lvl-{{ .Level }}">
+            <time class="ev-time mono" datetime="{{ .Time.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-clock>{{ .Time.UTC.Format "15:04:05" }} UTC</time>
+            <span class="ev-dot"></span>
+            <div class="ev-body">
+                <span class="ev-group">{{ .GroupName }}</span>
+                <span class="ev-msg">{{ .Message }}</span>
+                {{ if .Detail }}<pre class="ev-detail">{{ .Detail }}</pre>{{ end }}
+            </div>
+        </li>
+        {{ end }}
+    </ol>
+    {{ else }}
+    <p class="muted">Nothing happened yet.</p>
+    {{ end }}
+</section>
+{{ end }}
+
+{{ define "group" }}
+<section class="card group">
+    <div class="group-head">
+        <div class="group-title">
+            <h2>{{ .DisplayName }}</h2>
+            <span class="mono muted">{{ .ID }}</span>
+            <span class="tag">{{ .Provider }}</span>
+            {{ if .ReadOnly }}<span class="tag tag-strong">read-only</span>{{ end }}
+        </div>
+        <span class="badge lvl-{{ .Status.Level }}">{{ .Status.Text }}</span>
+    </div>
+
+    <p class="meta">
+        Resources polled {{ template "ago" .LastPoll }}, every {{ .PollInterval }}
+        · monitoring for {{ template "dur" .StartedAt }}
+        {{ with .LastPlan }}
+        · last plan {{ template "ago" .Started }}{{ if .Error }} <strong class="text-error">failed</strong>{{ end }}
+        {{ end }}
+    </p>
+
+    {{ if .PollError }}
+    <div class="callout lvl-warn">
+        <strong>Polling the provider is failing</strong> (since {{ template "ago" .PollErrorSince }}). Changes to servers and floating IPs are not picked up.
+        <pre>{{ .PollError }}</pre>
+    </div>
+    {{ end }}
+
+    {{ if .PendingActions }}
+    <div class="callout lvl-warn">
+        <strong>{{ if .ReadOnly }}Would reassign, but the group is read-only{{ else }}Reassigning floating IPs{{ end }}</strong>
+        <ul>{{ range .PendingActions }}<li class="mono">{{ .String }}</li>{{ end }}</ul>
+    </div>
+    {{ end }}
+
+    {{ with .LastPlan }}{{ if .Error }}
+    <div class="callout lvl-error">
+        <strong>The last plan failed</strong> ({{ template "ago" .Started }}).
+        <pre>{{ .Error }}</pre>
+    </div>
+    {{ end }}{{ end }}
+
+    {{ if not .HasResources }}
+    <p class="muted">Waiting for the first poll of the provider…</p>
+    {{ else }}
+    <div class="servers">
+        {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
+    </div>
+    {{ end }}
+
+    {{ if .Unassigned }}
+    <div class="loose">
+        <h3>Unassigned floating IPs</h3>
+        <div class="chips">{{ range .Unassigned }}{{ template "fip" . }}{{ end }}</div>
+    </div>
+    {{ end }}
+    {{ if .Outside }}
+    <div class="loose">
+        <h3>Floating IPs pointed at servers outside this group</h3>
+        <p class="muted small-text">Flipper leaves these alone.</p>
+        <div class="chips">{{ range .Outside }}{{ template "fip" . }}{{ end }}</div>
+    </div>
+    {{ end }}
+</section>
+{{ end }}
+
+{{ define "fip" }}
+<span class="chip{{ if .MovingTo }} chip-moving{{ end }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
+    {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
+    <span class="mono">{{ .IP }}</span>
+    {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
+</span>
+{{ end }}
+
+{{ define "server" }}
+<article class="server lvl-{{ template "lvl" .Status }}">
+    <div class="server-head">
+        <span class="dot"></span>
+        <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>
+        <span class="server-status">{{ .Status }}{{ if not .StatusSince.IsZero }} for {{ template "dur" .StatusSince }}{{ end }}</span>
+    </div>
+    <p class="meta mono">
+        {{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · #{{ .ResourceIndex }}{{ end }}
+        {{ with .IPv4 }}· {{ . }}{{ end }}
+        {{ with .IPv6 }}· {{ . }}{{ end }}
+    </p>
+
+    <div class="chips">
+        {{ range .FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">No floating IPs</span>{{ end }}
+    </div>
+
+    {{ if .Checks }}
+    <table class="checks">
+        <tbody>
+        {{ range .Checks }}
+        <tr class="lvl-{{ template "lvl" .State }}">
+            <td class="check-name"><span class="dot"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
+            <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
+            <td class="check-hist">
+                <span class="hist">{{ range .History }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" title="{{ .At.UTC.Format "15:04:05" }} UTC · {{ if .OK }}{{ .Latency }}{{ else }}{{ .Error }}{{ end }}"></i>{{ end }}</span>
+            </td>
+        </tr>
+        {{ if .LastError }}
+        <tr class="check-error"><td colspan="3"><code>{{ .LastError }}</code></td></tr>
+        {{ end }}
+        {{ end }}
+        </tbody>
+    </table>
+    {{ else }}
+    <p class="muted small-text">Waiting for health checks…</p>
+    {{ end }}
+</article>
+{{ end }}

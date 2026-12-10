@@ -1,0 +1,214 @@
+package dashboard
+
+import (
+	"slices"
+	"time"
+)
+
+// Group is a snapshot of what flipper knows about a monitored group.
+type Group struct {
+	ID           string        `json:"id"`
+	DisplayName  string        `json:"display_name"`
+	Provider     string        `json:"provider"`
+	ReadOnly     bool          `json:"read_only"`
+	PollInterval time.Duration `json:"poll_interval"`
+	StartedAt    time.Time     `json:"started_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+
+	// CheckConfigs are the health checks configured for the group.
+	CheckConfigs []CheckConfig `json:"check_configs"`
+
+	// LastPoll is the time of the last attempt to poll the provider.
+	LastPoll time.Time `json:"last_poll"`
+	// PollError is the error of the last poll, empty if it succeeded.
+	PollError string `json:"poll_error,omitempty"`
+	// PollErrorSince is when polling started failing.
+	PollErrorSince time.Time `json:"poll_error_since,omitzero"`
+
+	// HasResources is true once the resources were received at least once.
+	HasResources bool         `json:"has_resources"`
+	Servers      []Server     `json:"servers"`
+	FloatingIPs  []FloatingIP `json:"floating_ips"`
+
+	// PendingActions are the reassignments the monitor currently wants to make.
+	// Empty when every floating IP is where it should be.
+	PendingActions []Action `json:"pending_actions"`
+	// LastPlan is the last plan that was executed, nil if none was.
+	LastPlan *PlanRecord `json:"last_plan,omitempty"`
+}
+
+// CheckConfig is the configuration of a health check, as far as it is useful to show.
+type CheckConfig struct {
+	ID          string        `json:"id"`
+	DisplayName string        `json:"display_name"`
+	Type        string        `json:"type"`
+	Method      string        `json:"method"`
+	Host        string        `json:"host,omitempty"`
+	Port        uint          `json:"port"`
+	Path        string        `json:"path"`
+	Interval    time.Duration `json:"interval"`
+	Rise        uint64        `json:"rise"`
+	Fall        uint64        `json:"fall"`
+}
+
+// Server is a server in a group and its health.
+type Server struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	URL           string `json:"url,omitempty"`
+	Location      string `json:"location"`
+	NetworkZone   string `json:"network_zone"`
+	ResourceIndex int    `json:"resource_index"`
+	IPv4          string `json:"ipv4,omitempty"`
+	IPv6          string `json:"ipv6,omitempty"`
+
+	// Status is "healthy", "unhealthy" or "unknown".
+	Status      string    `json:"status"`
+	StatusSince time.Time `json:"status_since,omitzero"`
+
+	Checks []Check `json:"checks"`
+}
+
+// Check is the state of a single health check against a single server address.
+type Check struct {
+	// ID is the ID of the check, suffixed with the IP version (e.g. `health__ipv4`).
+	ID          string `json:"id"`
+	ConfigID    string `json:"config_id"`
+	DisplayName string `json:"display_name"`
+	IPVersion   string `json:"ip_version,omitempty"`
+
+	// State is "healthy", "unhealthy" or "unknown".
+	State string `json:"state"`
+	Rise  uint64 `json:"rise"`
+	Fall  uint64 `json:"fall"`
+
+	LastRun      time.Time     `json:"last_run"`
+	LastDuration time.Duration `json:"last_duration"`
+	LastError    string        `json:"last_error,omitempty"`
+	StatusCode   int           `json:"status_code,omitempty"`
+	TLSNotAfter  time.Time     `json:"tls_not_after,omitzero"`
+
+	// History is the most recent results, oldest first.
+	History []Sample `json:"history"`
+}
+
+// Sample is a single health check result.
+type Sample struct {
+	At       time.Time     `json:"at"`
+	OK       bool          `json:"ok"`
+	Duration time.Duration `json:"duration"`
+	Error    string        `json:"error,omitempty"`
+}
+
+// FloatingIP is a floating IP in a group.
+type FloatingIP struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	IP            string `json:"ip"`
+	URL           string `json:"url,omitempty"`
+	Location      string `json:"location"`
+	NetworkZone   string `json:"network_zone"`
+	ResourceIndex int    `json:"resource_index"`
+	// TargetID is the ID of the server the floating IP points at, empty if unassigned.
+	TargetID string `json:"target_id,omitempty"`
+}
+
+// Action is a reassignment of a floating IP to a server. Names are resolved when the action is recorded.
+type Action struct {
+	FloatingIPID   string `json:"floating_ip_id"`
+	FloatingIPName string `json:"floating_ip_name"`
+	IP             string `json:"ip"`
+	FromServerID   string `json:"from_server_id,omitempty"`
+	FromServerName string `json:"from_server_name,omitempty"`
+	ServerID       string `json:"server_id"`
+	ServerName     string `json:"server_name"`
+}
+
+// PlanRecord is a plan that was executed.
+type PlanRecord struct {
+	ID       string        `json:"id"`
+	Started  time.Time     `json:"started"`
+	Duration time.Duration `json:"duration"`
+	Actions  []Action      `json:"actions"`
+	Error    string        `json:"error,omitempty"`
+}
+
+// Level is the severity of an event.
+type Level string
+
+// Event levels.
+const (
+	LevelInfo    Level = "info"
+	LevelSuccess Level = "success"
+	LevelWarning Level = "warning"
+	LevelError   Level = "error"
+)
+
+// Event is something noteworthy that happened, shown in the activity log.
+type Event struct {
+	// Seq is assigned by the store, it increases with every event.
+	Seq       uint64    `json:"seq"`
+	Time      time.Time `json:"time"`
+	GroupID   string    `json:"group_id"`
+	GroupName string    `json:"group_name"`
+	Level     Level     `json:"level"`
+	Message   string    `json:"message"`
+	Detail    string    `json:"detail,omitempty"`
+}
+
+// Clone returns a deep copy of the group, so it can be handed out without sharing memory.
+func (g Group) Clone() Group {
+	g.CheckConfigs = slices.Clone(g.CheckConfigs)
+	g.FloatingIPs = slices.Clone(g.FloatingIPs)
+	g.PendingActions = slices.Clone(g.PendingActions)
+	g.Servers = slices.Clone(g.Servers)
+	for i := range g.Servers {
+		g.Servers[i].Checks = slices.Clone(g.Servers[i].Checks)
+		for j := range g.Servers[i].Checks {
+			g.Servers[i].Checks[j].History = slices.Clone(g.Servers[i].Checks[j].History)
+		}
+	}
+	if g.LastPlan != nil {
+		p := *g.LastPlan
+		p.Actions = slices.Clone(p.Actions)
+		g.LastPlan = &p
+	}
+	return g
+}
+
+func (g *Group) server(id string) *Server {
+	for i := range g.Servers {
+		if g.Servers[i].ID == id {
+			return &g.Servers[i]
+		}
+	}
+	return nil
+}
+
+func (g *Group) floatingIP(id string) *FloatingIP {
+	for i := range g.FloatingIPs {
+		if g.FloatingIPs[i].ID == id {
+			return &g.FloatingIPs[i]
+		}
+	}
+	return nil
+}
+
+func (g *Group) serverName(id string) string {
+	if id == "" {
+		return ""
+	}
+	if s := g.server(id); s != nil {
+		return s.Name
+	}
+	return id
+}
+
+func (g *Group) checkConfig(id string) *CheckConfig {
+	for i := range g.CheckConfigs {
+		if g.CheckConfigs[i].ID == id {
+			return &g.CheckConfigs[i]
+		}
+	}
+	return nil
+}

@@ -20,6 +20,7 @@ type Group struct {
 	logger   *slog.Logger
 	provider resource.Provider
 	notifier notification.Notifier
+	hooks    Hooks
 
 	watcher      *ResourcesWatcher
 	healthkeeper *HealthKeeper
@@ -46,10 +47,17 @@ func NewGroup(
 		watcher:  watcher,
 		logger:   logger,
 		notifier: notifier,
+		hooks:    NoopHooks{},
 
 		healthkeeper: healthkeeper,
 		provider:     provider,
 	}
+}
+
+func (g *Group) setHooks(h Hooks) {
+	g.hooks = h
+	g.watcher.hooks = h
+	g.healthkeeper.hooks = h
 }
 
 func (g *Group) executePlan(ctx context.Context, logger *slog.Logger, state plan.State, actionPlan plan.Plan) error {
@@ -120,6 +128,7 @@ func (g *Group) Start(ctx context.Context) error {
 	}
 
 	_ = g.notifier.Notify(ctx, msg)
+	g.hooks.GroupStarted(g.cfg)
 
 	updateChan := make(chan ResourceUpdate, 16)
 	errChan := make(chan error, 16)
@@ -174,7 +183,9 @@ func (g *Group) Start(ctx context.Context) error {
 				notificationtemplate.RenderPlanExecution(g.cfg, action.State, action.Plan),
 			)
 
+			planStarted := time.Now()
 			err := g.executePlan(ctx, logger, action.State, action.Plan)
+			g.hooks.PlanExecuted(g.cfg.ID, action.Plan, planStarted, err)
 			if err != nil {
 				_ = g.notifier.Notify(ctx,
 					fmt.Sprintf("💥 Failed to execute plan `%s` for group **%s** (`%s`).\n",

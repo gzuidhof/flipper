@@ -48,6 +48,12 @@ func getPageTemplate[T any](tfs *Engine, pagename string) PageTemplate[T] {
 	}
 }
 
+// Page returns a handle to the template for the page with the given name (page/<name>.tmpl.html).
+// This lets other packages render their own pages with the shared layouts and components.
+func Page[T any](tfs *Engine, name string) PageTemplate[T] {
+	return getPageTemplate[T](tfs, name)
+}
+
 // HomePageData is the data needed to render the home page.
 type HomePageData struct{}
 

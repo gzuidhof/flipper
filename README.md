@@ -28,7 +28,7 @@ First you will need to create a configuration file. You can use `yaml`, `toml` o
 version: 1
 
 # Server is a http interface exposed by flipper.
-# It is very barebones right now - one day it may be useful as a status page.
+# It serves a live status page at / showing server health, floating IP assignments and recent activity.
 server: 
   enabled: false
   assets: 

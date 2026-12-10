@@ -20,6 +20,7 @@ type HealthKeeper struct {
 	provider resource.Provider
 	logger   *slog.Logger
 	notifier notification.Notifier
+	hooks    Hooks
 
 	didReceiveInitialResourcesUpdate bool
 
@@ -49,6 +50,7 @@ func NewHealthKeeper(
 		provider: provider,
 		logger:   logger,
 		notifier: notifier,
+		hooks:    NoopHooks{},
 
 		serverWatcherCancel: make(map[string]context.CancelFunc),
 		state:               plan.NewStateFromGroup(resource.Group{}),
@@ -138,6 +140,7 @@ func (h *HealthKeeper) Start(
 		case resourcesUpdate := <-resourceChanges:
 			h.logger.InfoContext(ctx, "Resources changed, updating healthkeeper state.")
 			h.updateResourceChanges(ctx, resourcesUpdate, serverCheckUpdateChan)
+			h.hooks.StateUpdated(h.cfg.ID, h.state)
 		case update := <-serverCheckUpdateChan:
 			// The actual most recent check's update that triggered this event.
 			mostRecentUpdate := update.Result.LastUpdate()
@@ -150,6 +153,7 @@ func (h *HealthKeeper) Start(
 				)
 				continue
 			}
+			h.hooks.ServerChecked(h.cfg.ID, update)
 
 			logger := h.logger.With(
 				slog.String("server_id", serverID),
@@ -201,6 +205,7 @@ func (h *HealthKeeper) Start(
 			}
 
 			actionPlan := plan.New(h.state)
+			h.hooks.PlanComputed(h.cfg.ID, actionPlan)
 			if actionPlan.Empty() {
 				h.logger.DebugContext(ctx, "No actions required.")
 				continue

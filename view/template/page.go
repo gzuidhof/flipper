@@ -16,23 +16,37 @@ type PageTemplate[T any] struct {
 	globs []string
 }
 
-// ExecuteTemplate executes a template with the given data.
-func (p PageTemplate[T]) ExecuteTemplate(wr io.Writer, data T) error {
+func (p PageTemplate[T]) parse() (*template.Template, error) {
 	t, err := template.New(p.name).
 		Funcs(sprig.FuncMap()).
 		ParseFS(p.fs, p.globs...)
 	if err != nil {
-		return fmt.Errorf("failed to parse templates for page %s: %w", p.name, err)
+		return nil, fmt.Errorf("failed to parse templates for page %s: %w", p.name, err)
 	}
+	return t, nil
+}
 
-	pageTemplate := t.Lookup(p.name + ".tmpl.html")
-	if pageTemplate == nil {
-		return fmt.Errorf("failed to find template for page %s", p.name)
-	}
+// ExecuteTemplate executes a template with the given data.
+func (p PageTemplate[T]) ExecuteTemplate(wr io.Writer, data T) error {
+	return p.ExecuteBlock(wr, p.name+".tmpl.html", data)
+}
 
-	err = pageTemplate.Execute(wr, data)
+// ExecuteBlock executes a single named template (e.g. a block defined by the page) with the given data.
+// This is useful to re-render part of a page.
+func (p PageTemplate[T]) ExecuteBlock(wr io.Writer, name string, data T) error {
+	t, err := p.parse()
 	if err != nil {
-		return fmt.Errorf("failed to execute template %s: %w", p.name, err)
+		return err
+	}
+
+	blockTemplate := t.Lookup(name)
+	if blockTemplate == nil {
+		return fmt.Errorf("failed to find template %s for page %s", name, p.name)
+	}
+
+	err = blockTemplate.Execute(wr, data)
+	if err != nil {
+		return fmt.Errorf("failed to execute template %s for page %s: %w", name, p.name, err)
 	}
 	return nil
 }
