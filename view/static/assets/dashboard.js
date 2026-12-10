@@ -197,9 +197,37 @@
         return el;
     };
     const hhmm = (date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    // The results of a check are in the page once, as JSON; bars and bubbles carry their index. See ResultsData.
+    const resultOf = (el) => {
+        const host = el.closest("[data-results]");
+        if (!host) return null;
+        const root = el.closest("#panel-body") || target;
+        const script = root.querySelector('script[data-results-for="' + CSS.escape(host.dataset.results) + '"]');
+        if (!script) return null;
+        const data = JSON.parse(script.textContent);
+        const r = data.r[Number(el.dataset.i)];
+        if (!r) return null;
+        const [ms, ok, latency, code, state, rise, fall, error] = r;
+        return { at: new Date(ms), ok, latency, code, state, rise, fall, error: error >= 0 ? data.e[error] : "",
+            riseThreshold: data.rt, fallThreshold: data.ft };
+    };
+    // How a result counts towards the check changing state; the same as sampleStreak in Go.
+    const streakOf = (r) => {
+        if (r.ok) {
+            return r.state !== "healthy" && r.riseThreshold > 1
+                ? "Pass " + r.rise + " of " + r.riseThreshold + " needed to turn healthy"
+                : "Pass " + r.rise + " in a row";
+        }
+        return r.state !== "unhealthy" && r.fallThreshold > 1
+            ? "Failure " + r.fall + " of " + r.fallThreshold + " before turning unhealthy"
+            : "Failure " + r.fall + " in a row";
+    };
     const showTip = (el) => {
         const d = el.dataset;
-        const at = new Date(d.at);
+        const result = d.kind === "bucket" ? null : resultOf(el);
+        if (d.kind !== "bucket" && !result) { hideTip(); return; }
+        const at = result ? result.at : new Date(d.at);
         const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
         tip.replaceChildren();
         const name = el.closest("[data-tip-name]");
@@ -215,14 +243,13 @@
             if (passed) tipLine("tip-streak", "Average " + d.avg + ", max " + d.max);
         } else {
             // A single result.
-            const ok = d.ok === "true";
-            tip.dataset.ok = String(ok);
+            tip.dataset.ok = String(result.ok);
             tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
-            tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
-                + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
-            if (d.error) tipLine("tip-error", d.error);
-            if (d.streak) tipLine("tip-streak", d.streak);
-            if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
+            tipLine("tip-result", (result.ok ? "Passed" : "Failed") + (result.latency ? " in " + result.latency : "")
+                + (result.code ? " · HTTP " + result.code : ""));
+            if (result.error) tipLine("tip-error", result.error);
+            tipLine("tip-streak", streakOf(result));
+            if (result.state) tipLine("tip-state", "Check " + result.state + " after this result");
         }
 
         tip.hidden = false;

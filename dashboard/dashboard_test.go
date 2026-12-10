@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -354,6 +355,15 @@ func TestRenderCharts(t *testing.T) {
 	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
 	assert.Contains(t, page.String(), `data-kind="bucket" data-at=`)
 	assert.Contains(t, page.String(), `data-count="4" data-failures="1" data-avg="2.0 ms" data-max="3.0 ms"`)
+	// The bars and bubbles only carry an index into the check's results, which are in the page once as JSON.
+	assert.Contains(t, page.String(), `data-results="g/1/health__ipv4"`)
+	assert.Contains(t, page.String(), `data-tip data-i="0"`)
+	_, after, found := strings.Cut(page.String(), `<script type="application/json" data-results-for="g/1/health__ipv4">`)
+	require.True(t, found)
+	text, _, _ := strings.Cut(after, "</script>")
+	var results map[string]any
+	require.NoError(t, json.Unmarshal([]byte(text), &results), text)
+	assert.Len(t, results["r"], 1)
 
 	detail, ok := buildServerDetail(g, "1", hist, chartRanges[2], now)
 	require.True(t, ok)
@@ -364,4 +374,21 @@ func TestRenderCharts(t *testing.T) {
 	assert.Contains(t, panel.String(), "per 15 minutes")
 	// The history starts one bucket into the 24 hours, so the chart does too.
 	assert.Contains(t, panel.String(), "23h 45m ago")
+}
+
+func TestResultsData(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	d := buildResultsData(state.Check{RiseThreshold: 2, FallThreshold: 3, History: []state.Sample{
+		{At: at, OK: true, Duration: 2 * time.Millisecond, StatusCode: 200, State: "healthy", Rise: 4},
+		{At: at, Error: "boom <b>", State: "healthy", Fall: 1},
+		{At: at, Error: "boom <b>", State: "unhealthy", Fall: 2},
+	}})
+	data, err := json.Marshal(d)
+	require.NoError(t, err)
+	// Errors are kept once, results are compact arrays.
+	assert.JSONEq(t, `{"rt":2,"ft":3,"e":["boom <b>"],"r":[
+		[1767225600000,true,"2.0 ms",200,"healthy",4,0,-1],
+		[1767225600000,false,"",0,"healthy",0,1,0],
+		[1767225600000,false,"",0,"unhealthy",0,2,0]]}`, string(data))
 }

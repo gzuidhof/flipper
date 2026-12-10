@@ -14,6 +14,7 @@
     --line: #e4e4e7;
     --muted: #71717a;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5'/%3E%3C/svg%3E");
 
     /* The color of the current element's level, set by the .lvl-* classes below. */
     --lvl: var(--unknown);
@@ -500,7 +501,15 @@ body.panel-open { overflow: hidden; }
     opacity: 0.55;
     cursor: pointer;
 }
-.copy svg { width: 0.95em; height: 0.95em; fill: none; stroke: currentColor; stroke-width: 1.4; }
+/* The icon is drawn by CSS, so the many copy buttons don't each carry it. */
+.copy::before {
+    content: "";
+    width: 0.95em;
+    height: 0.95em;
+    background: currentColor;
+    -webkit-mask: var(--copy-icon) center / contain no-repeat;
+    mask: var(--copy-icon) center / contain no-repeat;
+}
 .copy:hover, .copy:focus-visible { background: #f4f4f5; color: #000; opacity: 1; }
 .copy:focus-visible { outline: 2px solid #000; outline-offset: 0; }
 

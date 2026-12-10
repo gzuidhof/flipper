@@ -38,11 +38,11 @@
 {{/* "btip" renders the attributes of a bucket of check results (a ChartPoint) that its tooltip shows. */}}
 {{ define "btip" }}data-tip data-kind="bucket" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-count="{{ .Count }}" data-failures="{{ .Failures }}" data-avg="{{ .AvgLabel }}" data-max="{{ .MaxLatency }}"{{ end }}
 
-{{/* "tip" renders the attributes of a past check result (a SampleView) that its tooltip shows. */}}
-{{ define "tip" }}data-tip data-at="{{ template "iso" .At }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"{{ end }}
+{{/* "results" is the recent results of a check (a CheckView) as JSON, for the tooltips of its bars and bubbles. */}}
+{{ define "results" }}<script type="application/json" data-results-for="{{ .Key }}">{{ .Results }}</script>{{ end }}
 
 {{/* "copy" is a small button that copies the given text. */}}
-{{ define "copy" }}<button type="button" class="copy" data-copy="{{ . }}" title="Copy {{ . }}" aria-label="Copy {{ . }}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5"></path></svg></button>{{ end }}
+{{ define "copy" }}<button type="button" class="copy" data-copy="{{ . }}" title="Copy {{ . }}" aria-label="Copy {{ . }}"></button>{{ end }}
 
 {{/* "ago" renders a time relative to now, updated every second by the script. */}}
 {{ define "ago" }}{{ if .IsZero }}never{{ else }}<time datetime="{{ template "iso" . }}" data-ago>{{ ago . }} ago</time>{{ end }}{{ end }}
@@ -230,6 +230,8 @@
         <div class="chips">{{ range .Unassigned }}{{ template "fip" . }}{{ end }}</div>
     </div>
     {{ end }}
+    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in both views. */}}
+    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
     {{ if .Outside }}
     <div class="loose">
         <h3>Floating IPs pointed at servers outside this group</h3>
@@ -277,7 +279,7 @@
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
-                <span class="hist" data-tip-name="{{ .TipName }}">{{ range .Samples }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" {{ template "tip" . }}></i>{{ end }}</span>
+                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
             </td>
         </tr>
         {{ if .LastError }}
@@ -353,7 +355,7 @@
         <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
         {{ range .Lines }}<text class="g-sub" x="30" y="{{ .Y }}">{{ if ne .Text .Full }}<title>{{ .Full }}</title>{{ end }}{{ .Text }}</text>{{ end }}
         {{ range .Checks }}
-        <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}">
+        <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">
             <g>
                 <title>{{ .Title }}</title>
                 <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
@@ -362,7 +364,7 @@
             {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
             <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
             {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" {{ template "tip" . }}></circle>{{ end }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
         </g>
         {{ end }}
         {{ with .Chart }}
@@ -481,7 +483,8 @@
         <p class="meta">Every {{ .Interval }} with a {{ .Timeout }} timeout. Turns healthy after {{ .Rise }} {{ if eq .Rise 1 }}pass{{ else }}passes{{ end }} in a row, unhealthy after {{ .Fall }} {{ if eq .Fall 1 }}failure{{ else }}failures{{ end }} in a row.</p>
         {{ end }}
         {{ if .LastError }}<pre class="text-error">{{ .LastError }}</pre>{{ end }}
-        <span class="hist detail-hist" data-tip-name="{{ .TipName }}">{{ range .Samples }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" {{ template "tip" . }}></i>{{ end }}</span>
+        <span class="hist detail-hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+        {{ template "results" . }}
     </div>
     {{ end }}
 

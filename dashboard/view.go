@@ -102,6 +102,8 @@ type CheckView struct {
 	Samples []SampleView
 	// Buckets are the check's history in the window of the charts.
 	Buckets []state.Bucket
+	// Results are the recent results for the tooltips of the history bars and bubbles.
+	Results ResultsData
 }
 
 // Streak is a check's current run of passes or failures, and how close it is to changing state.
@@ -137,6 +139,7 @@ func buildCheckView(groupID string, s state.Server, i int, c state.Check, hist h
 	for _, sample := range c.History {
 		cv.Samples = append(cv.Samples, SampleView{Sample: sample, Streak: sampleStreak(c, sample)})
 	}
+	cv.Results = buildResultsData(c)
 	if hist != nil {
 		cv.Buckets = hist(state.CheckKey{GroupID: groupID, ServerID: s.ID, CheckID: c.ID}, w.Since, w.Size)
 	}

@@ -102,8 +102,10 @@ type GraphCheck struct {
 // GraphSample is a past check result, drawn as a bubble.
 type GraphSample struct {
 	SampleView
-	CX int
-	R  float64
+	// Index is the index of the result in the check's history, for its tooltip.
+	Index int
+	CX    int
+	R     float64
 }
 
 // GraphEdge is a line from a floating IP to a server.
@@ -319,12 +321,14 @@ func fipSub(f FloatingIPView) GraphText {
 
 // historyBubblesFor lays out the most recent samples right-aligned in a check row.
 func historyBubblesFor(history []SampleView) []GraphSample {
-	history = history[max(0, len(history)-historyBubbles):]
+	first := max(0, len(history)-historyBubbles)
+	history = history[first:]
 	bubbles := make([]GraphSample, 0, len(history))
 	last := serverWidth - 14
 	for i, s := range history {
 		bubbles = append(bubbles, GraphSample{
 			SampleView: s,
+			Index:      first + i,
 			CX:         last - (len(history)-1-i)*historyBubbleStep,
 			R:          historyBubbleRadius,
 		})
