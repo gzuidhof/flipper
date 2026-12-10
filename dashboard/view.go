@@ -78,6 +78,8 @@ type FloatingIPView struct {
 	state.FloatingIP
 	// MovingTo is the name of the server the floating IP is about to be reassigned to, if any.
 	MovingTo string
+	// AwayFrom is the name of the floating IP's home server while it points at another server, else empty.
+	AwayFrom string
 }
 
 // CheckView is a health check prepared for display.
@@ -231,6 +233,9 @@ func buildGroupView(g state.Group) GroupView {
 	}
 	for _, f := range g.FloatingIPs {
 		fv := FloatingIPView{FloatingIP: f, MovingTo: movingTo[f.ID]}
+		if f.HomeID != "" && f.HomeID != f.TargetID {
+			fv.AwayFrom = g.ServerName(f.HomeID)
+		}
 		switch {
 		case f.TargetID == "":
 			gv.Unassigned = append(gv.Unassigned, fv)

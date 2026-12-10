@@ -125,6 +125,8 @@ type FloatingIP struct {
 	ResourceIndex int    `json:"resource_index"`
 	// TargetID is the ID of the server the floating IP points at, empty if unassigned.
 	TargetID string `json:"target_id,omitempty"`
+	// HomeID is the ID of the server the floating IP points at when every server is healthy, empty if it has none.
+	HomeID string `json:"home_id,omitempty"`
 }
 
 // Action is a reassignment of a floating IP to a server. Names are resolved when the action is recorded.
@@ -208,7 +210,8 @@ func (g *Group) floatingIP(id string) *FloatingIP {
 	return nil
 }
 
-func (g *Group) serverName(id string) string {
+// ServerName returns the name of the server with the given ID, the ID if the server is unknown, or "" for "".
+func (g *Group) ServerName(id string) string {
 	if id == "" {
 		return ""
 	}

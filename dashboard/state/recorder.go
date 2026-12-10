@@ -145,6 +145,7 @@ func (r *Recorder) ResourcesPolled(groupID string, at time.Time, err error) {
 func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 	servers := state.ServersAsSlice()
 	flips := state.FloatingIPsAsSlice()
+	homes := homeServers(state)
 
 	r.update(groupID, func(g *Group) []Event {
 		prev := g.Clone()
@@ -158,7 +159,9 @@ func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 		}
 		g.FloatingIPs = make([]FloatingIP, 0, len(flips))
 		for _, f := range flips {
-			g.FloatingIPs = append(g.FloatingIPs, floatingIPFromResource(f))
+			fip := floatingIPFromResource(f)
+			fip.HomeID = homes[fip.ID]
+			g.FloatingIPs = append(g.FloatingIPs, fip)
 		}
 
 		if !g.HasResources {
@@ -284,10 +287,10 @@ func resolveActions(g *Group, p plan.Plan) []Action {
 	actions := make([]Action, 0, len(p.Actions))
 	for _, pa := range p.Actions {
 		a := Action{FloatingIPID: pa.FloatingIPID, FloatingIPName: pa.FloatingIPID,
-			ServerID: pa.ServerID, ServerName: g.serverName(pa.ServerID)}
+			ServerID: pa.ServerID, ServerName: g.ServerName(pa.ServerID)}
 		if f := g.floatingIP(pa.FloatingIPID); f != nil {
 			a.FloatingIPName, a.IP = f.Name, f.IP
-			a.FromServerID, a.FromServerName = f.TargetID, g.serverName(f.TargetID)
+			a.FromServerID, a.FromServerName = f.TargetID, g.ServerName(f.TargetID)
 		}
 		actions = append(actions, a)
 	}
@@ -373,7 +376,7 @@ func diffResources(prev, g *Group) []Event {
 			events = append(events, Event{Level: LevelInfo,
 				Message: fmt.Sprintf("Floating IP %s (%s) was added.", f.Name, f.IP)})
 		case old.TargetID != f.TargetID:
-			from, to := prev.serverName(old.TargetID), g.serverName(f.TargetID)
+			from, to := prev.ServerName(old.TargetID), g.ServerName(f.TargetID)
 			events = append(events, Event{Level: LevelInfo,
 				Message: fmt.Sprintf("Floating IP %s (%s) now points at %s, was %s.",
 					f.Name, f.IP, cmp.Or(to, "nothing"), cmp.Or(from, "unassigned"))})

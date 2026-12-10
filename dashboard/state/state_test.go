@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"testing"
@@ -142,4 +143,29 @@ func TestRecorder(t *testing.T) {
 		"Polling the provider works again.",
 	}, messages(t, store))
 	assert.Positive(t, listener.changes)
+}
+
+func TestHomeServers(t *testing.T) {
+	t.Parallel()
+	server := func(id int64, index int, status resource.Status) *resource.WithStatus[resource.Server] {
+		return resource.NewWithStatus(resource.Server{
+			Provider: resource.ProviderNameMock, MockID: id, ServerName: fmt.Sprint("server-", id), ResourceIndex: index,
+			PublicIPv4: netip.MustParseAddr("10.0.0.1"),
+		}, resource.State{Status: status})
+	}
+	flip := func(id int64, index int, target string) resource.FloatingIP {
+		return resource.FloatingIP{
+			Provider: resource.ProviderNameMock, MockID: id, FloatingIPName: fmt.Sprint("fip-", id), ResourceIndex: index,
+			IP: netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", id)), CurrentTarget: target,
+		}
+	}
+	// Server 2 is down, so fip-101 failed over to server 1. Its home is still server 2.
+	s := plan.NewState(
+		[]resource.FloatingIP{flip(100, 0, "1"), flip(101, 1, "1"), flip(102, 0, "99")},
+		[]*resource.WithStatus[resource.Server]{server(1, 0, resource.StatusHealthy), server(2, 1, resource.StatusUnhealthy)},
+	)
+	assert.Equal(t, map[string]string{"100": "1", "101": "2"}, homeServers(s))
+	// The state itself is not changed.
+	assert.Equal(t, "1", s.FloatingIPs["101"].CurrentTarget)
+	assert.True(t, s.Servers["2"].IsUnhealthy())
 }

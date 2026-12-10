@@ -164,6 +164,7 @@
     {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
     <span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}
     {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
+    {{ if .AwayFrom }}<span class="away" title="Points here while its home server {{ .AwayFrom }} is unavailable">home {{ .AwayFrom }}</span>{{ end }}
 </span>
 {{ end }}
 
@@ -229,7 +230,7 @@
 {{ if or .FloatingIPs .Servers }}
 <div class="graph-scroll">
 <svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
-    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
+    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Home }} g-home{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
 
     {{ range .FloatingIPs }}
     <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})">
@@ -300,6 +301,7 @@
 <p class="graph-legend muted">
     <span class="legend-line"></span> points at
     <span class="legend-line legend-pending"></span> about to move
+    <span class="legend-line legend-home"></span> home, when all servers are healthy
 </p>
 {{ else }}
 <p class="muted">Nothing to draw yet.</p>

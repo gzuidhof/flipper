@@ -212,6 +212,7 @@
 .chip .mono { color: var(--muted); font-size: 0.75rem; }
 .chip-moving { background: var(--warn-bg); outline: 1px dashed var(--warn); }
 .moving { color: var(--warn); font-weight: 600; }
+.away { color: var(--muted); font-size: 0.75rem; }
 
 .checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
 .checks td { padding: 0.3em 0; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -258,6 +259,8 @@
 
 .g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
 .g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
+/* The thin line to a floating IP's home server, while it points elsewhere. */
+.g-edge.g-home { stroke: #a1a1aa; stroke-width: 1; opacity: 0.8; }
 
 .g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
 .g-node.lvl-error .g-box { stroke: var(--error); }
@@ -289,6 +292,7 @@
 .graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
 .legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
 .legend-line.legend-pending { margin-left: 1em; border-top: 2px dashed var(--warn); }
+.legend-line.legend-home { margin-left: 1em; border-top: 1px solid #a1a1aa; }
 
 /* ---- Latency charts: in graph nodes and the detail panel ---- */
 
