@@ -3,7 +3,7 @@
 {{ define "title" }}Flipper{{ end }}
 
 {{ define "page_head" }}
-<link rel="stylesheet" href="/static/dashboard.css" />
+<link rel="stylesheet" href="{{ asset "dashboard.css" }}" />
 <noscript><meta http-equiv="refresh" content="10" /></noscript>
 {{ end }}
 
@@ -29,7 +29,7 @@
         </aside>
     </div>
 </div>
-<script src="/static/dashboard.js" defer></script>
+<script src="{{ asset "dashboard.js" }}" defer></script>
 {{ end }}
 
 {{/* "iso" formats a time for a datetime attribute, which the script shows in the viewer's time zone. */}}

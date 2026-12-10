@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -35,4 +36,22 @@ func TestEmbedTemplates(t *testing.T) {
 	// Test that the template can be executed without error
 	err := homePageTemplate.ExecuteTemplate(sink, HomePageData{})
 	assert.NoError(t, err)
+}
+
+func TestAssetURLsAreVersioned(t *testing.T) {
+	assets := fstest.MapFS{
+		"styles.css":     {Data: []byte("body {}")},
+		"logo-black.svg": {Data: []byte("<svg></svg>")},
+		"logo-white.svg": {Data: []byte("<svg></svg>")},
+	}
+	sink := bytes.NewBuffer(nil)
+	err := NewEmbedded().WithAssets(assets).HomePage().ExecuteTemplate(sink, HomePageData{})
+	assert.NoError(t, err)
+	assert.Regexp(t, `href="/static/styles.css\?v=[0-9a-f]{10}"`, sink.String())
+
+	// Without assets, the URLs are not versioned.
+	sink.Reset()
+	err = NewEmbedded().HomePage().ExecuteTemplate(sink, HomePageData{})
+	assert.NoError(t, err)
+	assert.Contains(t, sink.String(), `href="/static/styles.css"`)
 }

@@ -22,11 +22,21 @@ type Templater[T any] interface {
 // Engine is a Templater that uses embedded templates.
 type Engine struct {
 	fs fs.FS
+	// assets are the static files, used to version their URLs. Nil if not known.
+	assets fs.FS
 }
 
 // New creates a new template Engine.
 func New(fs fs.FS) *Engine {
-	return &Engine{fs}
+	return &Engine{fs: fs}
+}
+
+// WithAssets returns a copy of the engine that versions the URLs of static assets in the given file system, so
+// browsers can cache them until they change. Templates link to an asset with {{ asset "styles.css" }}.
+func (tfs *Engine) WithAssets(assets fs.FS) *Engine {
+	e := *tfs
+	e.assets = assets
+	return &e
 }
 
 // NewEmbedded creates a new template engine using the embedded templates.
@@ -42,9 +52,10 @@ func getPageTemplate[T any](tfs *Engine, pagename string) PageTemplate[T] {
 		"page/" + pagename + ".tmpl.html",
 	}
 	return PageTemplate[T]{
-		name:  pagename,
-		fs:    tfs.fs,
-		globs: globs,
+		name:   pagename,
+		fs:     tfs.fs,
+		assets: tfs.assets,
+		globs:  globs,
 	}
 }
 

@@ -2,7 +2,10 @@ package server
 
 import (
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -25,4 +28,20 @@ func TestBrowsableURL(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, tt.want, browsableURL(tt.configured, actual), tt.configured)
 	}
+}
+
+func TestStaticAssetCaching(t *testing.T) {
+	t.Parallel()
+	s, err := New(WithStaticFS(fstest.MapFS{"styles.css": {Data: []byte("body {}")}}))
+	assert.NoError(t, err)
+
+	get := func(url string) *http.Response {
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		return rec.Result()
+	}
+	versioned := get("/static/styles.css?v=abc")
+	assert.Equal(t, http.StatusOK, versioned.StatusCode)
+	assert.Equal(t, "public, max-age=31536000, immutable", versioned.Header.Get("Cache-Control"))
+	assert.Equal(t, "no-cache", get("/static/styles.css").Header.Get("Cache-Control"))
 }

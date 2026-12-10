@@ -47,6 +47,7 @@ func New(opts ...Option) (*Server, error) {
 		}
 	}
 
+	s.template = s.template.WithAssets(s.staticFS)
 	s.registerRoutes()
 
 	return s, nil
