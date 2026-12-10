@@ -66,8 +66,13 @@ func NewStatefulMultiCheck[ResultType Result](
 	}
 }
 
+// worstState returns the worst state of all checks. Checks that have not reported yet count as unknown, so the
+// multi check is only healthy once every check has reported healthy.
 func (c *StatefulMulti[ResultType]) worstState() State {
 	worstState := StateHealthy
+	if len(c.lastUpdates) < len(c.checks) {
+		worstState = StateUnknown
+	}
 	for _, update := range c.lastUpdates {
 		if update.State == StateUnknown {
 			worstState = StateUnknown
