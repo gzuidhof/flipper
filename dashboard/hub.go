@@ -2,28 +2,11 @@ package dashboard
 
 import (
 	"sync"
-	"time"
+
+	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
-// Listener is told about changes as the recorder sees them.
-type Listener interface {
-	// Changed is called after the state in the store changed.
-	Changed()
-	// Checked is called for every health check result, as it happens.
-	Checked(e CheckEvent)
-}
-
-// CheckEvent is a single health check result, sent to open pages so they can show checks as they happen.
-type CheckEvent struct {
-	// Key identifies the check on the page: "<group ID>/<server ID>/<check ID>".
-	Key      string        `json:"key"`
-	At       time.Time     `json:"at"`
-	OK       bool          `json:"ok"`
-	Duration time.Duration `json:"duration"`
-	Latency  string        `json:"latency"`
-	Error    string        `json:"error,omitempty"`
-}
-
+// checkKey identifies a check on the page: "<group ID>/<server ID>/<check ID>".
 func checkKey(groupID, serverID, checkID string) string {
 	return groupID + "/" + serverID + "/" + checkID
 }
@@ -37,7 +20,7 @@ type subscription struct {
 	// single notification for any number of changes in the meantime.
 	changes chan struct{}
 	// checks receives every check result, unless the subscriber falls too far behind.
-	checks chan CheckEvent
+	checks chan state.CheckEvent
 }
 
 // hub fans out notifications to subscribers without ever blocking the sender.
@@ -46,7 +29,7 @@ type hub struct {
 	subs map[*subscription]struct{}
 }
 
-var _ Listener = (*hub)(nil)
+var _ state.Listener = (*hub)(nil)
 
 func newHub() *hub {
 	return &hub{subs: make(map[*subscription]struct{})}
@@ -56,7 +39,7 @@ func newHub() *hub {
 func (h *hub) subscribe() (*subscription, func()) {
 	sub := &subscription{
 		changes: make(chan struct{}, 1),
-		checks:  make(chan CheckEvent, checkEventBuffer),
+		checks:  make(chan state.CheckEvent, checkEventBuffer),
 	}
 
 	h.mu.Lock()
@@ -84,7 +67,7 @@ func (h *hub) Changed() {
 }
 
 // Checked sends the check result to all subscribers, dropping it for subscribers that are behind.
-func (h *hub) Checked(e CheckEvent) {
+func (h *hub) Checked(e state.CheckEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

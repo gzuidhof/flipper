@@ -3,6 +3,7 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"math"
 	"slices"
 )
@@ -147,10 +148,6 @@ func buildGraph(gv GroupView) Graph {
 		headHeight := y0 + len(lines)*serverTextLine + 9
 
 		for j, c := range s.Checks {
-			label := c.DisplayName
-			if c.IPVersion != "" {
-				label = truncate(label, checkLabelMax-3) + " " + shortIPVersion(c.IPVersion)
-			}
 			title := fmt.Sprintf("%s: %s", checkLabel(c.Check), c.State)
 			if c.LastError != "" {
 				title += " · " + c.LastError
@@ -163,7 +160,7 @@ func buildGraph(gv GroupView) Graph {
 				CY:        headHeight + j*checkRowHeight + 4,
 				StreakX:   checkStreakX,
 				SwatchX:   checkSwatchX,
-				Label:     truncate(label, checkLabelMax),
+				Label:     shortCheckLabel(c.Check),
 				Title:     title,
 				Level:     statusLevel(c.State),
 				History:   historyBubblesFor(c.Samples),
@@ -349,8 +346,17 @@ func accentTop(w int) string {
 		i, accentSize, nodeRadius, nodeRadius, nodeRadius, w-nodeRadius, nodeRadius, nodeRadius, float64(w)-i, accentSize)
 }
 
+// shortCheckLabel is the label of a check, shortened to fit a graph node. The IP version is always kept.
+func shortCheckLabel(c state.Check) string {
+	if c.IPVersion == "" {
+		return truncate(c.DisplayName, checkLabelMax)
+	}
+	v := shortIPVersion(c.IPVersion)
+	return truncate(c.DisplayName, checkLabelMax-len(v)-1) + " " + v
+}
+
 // checkLabel is the name of a check, with its IP version.
-func checkLabel(c Check) string {
+func checkLabel(c state.Check) string {
 	if c.IPVersion == "" {
 		return c.DisplayName
 	}

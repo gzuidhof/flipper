@@ -1,4 +1,7 @@
-package dashboard
+// Package state keeps what the dashboard knows about the monitored groups: a snapshot of every group and a log of
+// events. The Recorder turns what the monitor does into that state and writes it to a Store, which is the only way
+// the rest of the dashboard reads it. Swap the MemoryStore for a persistent Store to keep the state across restarts.
+package state
 
 import (
 	"slices"
@@ -215,7 +218,8 @@ func (g *Group) serverName(id string) string {
 	return id
 }
 
-func (g *Group) checkConfig(id string) *CheckConfig {
+// CheckConfig returns the configuration of the check with the given ID, or nil if there is none.
+func (g *Group) CheckConfig(id string) *CheckConfig {
 	for i := range g.CheckConfigs {
 		if g.CheckConfigs[i].ID == id {
 			return &g.CheckConfigs[i]

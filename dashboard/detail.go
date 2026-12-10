@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"cmp"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"slices"
 	"time"
 )
@@ -15,8 +16,8 @@ type ServerDetail struct {
 	Chart     *Chart
 	Checks    []CheckDetail
 	// Incoming and Outgoing are pending moves of floating IPs to and away from the server.
-	Incoming []Action
-	Outgoing []Action
+	Incoming []state.Action
+	Outgoing []state.Action
 	// Results are the recent results of all checks, newest first.
 	Results []ResultRow
 }
@@ -25,7 +26,7 @@ type ServerDetail struct {
 type CheckDetail struct {
 	CheckView
 	// Config is nil if the check's configuration is not known.
-	Config *CheckConfig
+	Config *state.CheckConfig
 }
 
 // ResultRow is a past check result in the detail panel.
@@ -36,7 +37,7 @@ type ResultRow struct {
 }
 
 // buildServerDetail returns the details of a server in a group, and false if the server is not in the group.
-func buildServerDetail(g Group, serverID string, now time.Time) (ServerDetail, bool) {
+func buildServerDetail(g state.Group, serverID string, now time.Time) (ServerDetail, bool) {
 	gv := buildGroupView(g)
 	idx := slices.IndexFunc(gv.Servers, func(s ServerView) bool { return s.ID == serverID })
 	if idx < 0 {
@@ -52,7 +53,7 @@ func buildServerDetail(g Group, serverID string, now time.Time) (ServerDetail, b
 		Chart:     buildChart(sv.Checks, largeChartArea, now),
 	}
 	for _, c := range sv.Checks {
-		d.Checks = append(d.Checks, CheckDetail{CheckView: c, Config: g.checkConfig(c.ConfigID)})
+		d.Checks = append(d.Checks, CheckDetail{CheckView: c, Config: g.CheckConfig(c.ConfigID)})
 		for _, s := range c.Samples {
 			d.Results = append(d.Results, ResultRow{SampleView: s, Check: checkLabel(c.Check), Color: c.Color})
 		}

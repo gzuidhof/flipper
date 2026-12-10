@@ -3,7 +3,6 @@ package dashboard
 import (
 	"bufio"
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,53 +14,13 @@ import (
 	"time"
 
 	"github.com/gzuidhof/flipper/config/cfgmodel"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/plan"
 	"github.com/gzuidhof/flipper/resource"
 	"github.com/gzuidhof/flipper/view/template"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestMemoryStoreEvents(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := NewMemoryStore(3)
-
-	for _, msg := range []string{"a", "b", "c", "d"} {
-		require.NoError(t, s.AppendEvent(ctx, Event{Message: msg}))
-	}
-
-	events, err := s.Events(ctx, 10)
-	require.NoError(t, err)
-	require.Len(t, events, 3)
-	assert.Equal(t, "d", events[0].Message)
-	assert.Equal(t, uint64(4), events[0].Seq)
-	assert.Equal(t, "b", events[2].Message)
-
-	events, err = s.Events(ctx, 1)
-	require.NoError(t, err)
-	require.Len(t, events, 1)
-	assert.Equal(t, "d", events[0].Message)
-}
-
-func TestMemoryStoreDoesNotShareMemory(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := NewMemoryStore(0)
-
-	g := Group{ID: "g", Servers: []Server{{ID: "1", Name: "before"}}}
-	require.NoError(t, s.SaveGroup(ctx, g))
-	g.Servers[0].Name = "after"
-
-	groups, err := s.Groups(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, "before", groups[0].Servers[0].Name)
-
-	groups[0].Servers[0].Name = "changed"
-	groups, err = s.Groups(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, "before", groups[0].Servers[0].Name)
-}
 
 func testState(target string) plan.State {
 	servers := []*resource.WithStatus[resource.Server]{
@@ -75,85 +34,9 @@ func testState(target string) plan.State {
 	return plan.NewState(flips, servers)
 }
 
-func messages(t *testing.T, s Store) []string {
-	t.Helper()
-	events, err := s.Events(context.Background(), 100)
-	require.NoError(t, err)
-	msgs := make([]string, 0, len(events))
-	for i := len(events) - 1; i >= 0; i-- {
-		msgs = append(msgs, events[i].Message)
-	}
-	return msgs
-}
-
-type testListener struct {
-	changes int
-	checks  []CheckEvent
-}
-
-func (l *testListener) Changed()             { l.changes++ }
-func (l *testListener) Checked(e CheckEvent) { l.checks = append(l.checks, e) }
-
-func TestRecorder(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	store := NewMemoryStore(0)
-	listener := &testListener{}
-	r := NewRecorder(store, slog.Default(), listener)
-
-	// Hooks for unknown groups are ignored.
-	r.StateUpdated("g", testState("2"))
-	groups, err := store.Groups(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, groups)
-
-	r.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "Group", Provider: "mock"})
-	r.StateUpdated("g", testState("2"))
-
-	p := plan.Plan{Actions: []plan.ReassignFloatingIPAction{{FloatingIPID: "100", ServerID: "1"}}}
-	r.PlanComputed("g", p)
-
-	groups, err = store.Groups(ctx)
-	require.NoError(t, err)
-	require.Len(t, groups, 1)
-	g := groups[0]
-	assert.True(t, g.HasResources)
-	assert.Len(t, g.Servers, 2)
-	assert.Equal(t, "unhealthy", g.Servers[1].Status)
-	require.Len(t, g.PendingActions, 1)
-	assert.Equal(t, "fip (192.0.2.1): server-2 → server-1", g.PendingActions[0].String())
-
-	r.PlanExecuted("g", p, time.Now(), nil)
-	r.StateUpdated("g", testState("1"))
-
-	// Polling errors are only logged when they start and stop.
-	r.ResourcesPolled("g", time.Now(), errors.New("boom"))
-	r.ResourcesPolled("g", time.Now(), errors.New("boom"))
-	r.ResourcesPolled("g", time.Now(), nil)
-	r.ResourcesPolled("g", time.Now(), nil)
-
-	groups, err = store.Groups(ctx)
-	require.NoError(t, err)
-	g = groups[0]
-	assert.Empty(t, g.PendingActions)
-	require.NotNil(t, g.LastPlan)
-	assert.Empty(t, g.LastPlan.Error)
-	assert.Empty(t, g.PollError)
-
-	assert.Equal(t, []string{
-		"Started monitoring.",
-		"Watching 2 servers and 1 floating IPs.",
-		"Executed plan, reassigned 1 floating IPs.",
-		"Floating IP fip (192.0.2.1) now points at server-1, was server-2.",
-		"Polling the provider failed.",
-		"Polling the provider works again.",
-	}, messages(t, store))
-	assert.Positive(t, listener.changes)
-}
-
 func TestHandlers(t *testing.T) {
 	t.Parallel()
-	d := New(NewMemoryStore(0), slog.Default())
+	d := New(state.NewMemoryStore(0), slog.Default())
 	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock", ReadOnly: true})
 	d.recorder.StateUpdated("g", testState("2"))
 
@@ -216,8 +99,8 @@ func TestHandlers(t *testing.T) {
 	assert.Contains(t, readEvent(), "now points at server-1")
 
 	// Check results are streamed as they happen.
-	d.hub.Checked(CheckEvent{Key: checkKey("g", "1", "health__ipv4"), OK: true, Latency: "1.2 ms"})
-	assert.JSONEq(t, `{"key":"g/1/health__ipv4","at":"0001-01-01T00:00:00Z","ok":true,"duration":0,"latency":"1.2 ms"}`,
+	d.hub.Checked(state.CheckEvent{GroupID: "g", ServerID: "1", CheckID: "health__ipv4", OK: true, Duration: 1200 * time.Microsecond})
+	assert.JSONEq(t, `{"key":"g/1/health__ipv4","at":"0001-01-01T00:00:00Z","ok":true,"latency":"1.2 ms"}`,
 		readEvent())
 }
 
@@ -225,7 +108,7 @@ func TestHistoryBubbles(t *testing.T) {
 	t.Parallel()
 	var history []SampleView
 	for i := range 25 {
-		history = append(history, SampleView{Sample: Sample{OK: i != 24, Error: "boom"}})
+		history = append(history, SampleView{Sample: state.Sample{OK: i != 24, Error: "boom"}})
 	}
 
 	bubbles := historyBubblesFor(history)
@@ -244,7 +127,7 @@ func TestBuildChart(t *testing.T) {
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	sample := func(sec int, ok bool, d time.Duration) SampleView {
-		return SampleView{Sample: Sample{At: start.Add(time.Duration(sec) * time.Second), OK: ok, Duration: d}}
+		return SampleView{Sample: state.Sample{At: start.Add(time.Duration(sec) * time.Second), OK: ok, Duration: d}}
 	}
 	chart := buildNodeChart([]CheckView{
 		{Samples: []SampleView{sample(0, true, 3*time.Millisecond), sample(30, false, time.Second)}},
@@ -264,24 +147,24 @@ func TestBuildChart(t *testing.T) {
 
 func TestStreak(t *testing.T) {
 	t.Parallel()
-	failing := Check{State: "healthy", Fall: 1, FallThreshold: 3, History: []Sample{{OK: false}}}
+	failing := state.Check{State: "healthy", Fall: 1, FallThreshold: 3, History: []state.Sample{{OK: false}}}
 	assert.Equal(t, Streak{Text: "✕ 1/3", Level: "warn",
 		Title: "1 of the 3 failures in a row needed to turn unhealthy"}, streakFor(failing))
 
-	down := Check{State: "unhealthy", Fall: 7, FallThreshold: 3, History: []Sample{{OK: false}}}
+	down := state.Check{State: "unhealthy", Fall: 7, FallThreshold: 3, History: []state.Sample{{OK: false}}}
 	assert.Equal(t, "✕ 7", streakFor(down).Text)
 
-	recovering := Check{State: "unhealthy", Rise: 1, RiseThreshold: 2, History: []Sample{{OK: true}}}
+	recovering := state.Check{State: "unhealthy", Rise: 1, RiseThreshold: 2, History: []state.Sample{{OK: true}}}
 	assert.Equal(t, "✓ 1/2", streakFor(recovering).Text)
 
 	assert.Equal(t, "Failure 2 of 3 before turning unhealthy",
-		sampleStreak(failing, Sample{OK: false, Fall: 2, State: "healthy"}))
-	assert.Equal(t, "Pass 5 in a row", sampleStreak(failing, Sample{OK: true, Rise: 5, State: "healthy"}))
+		sampleStreak(failing, state.Sample{OK: false, Fall: 2, State: "healthy"}))
+	assert.Equal(t, "Pass 5 in a row", sampleStreak(failing, state.Sample{OK: true, Rise: 5, State: "healthy"}))
 }
 
 func TestServerDetail(t *testing.T) {
 	t.Parallel()
-	d := New(NewMemoryStore(0), slog.Default())
+	d := New(state.NewMemoryStore(0), slog.Default())
 	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock"})
 	d.recorder.StateUpdated("g", testState("2"))
 	d.recorder.PlanComputed("g", plan.Plan{Actions: []plan.ReassignFloatingIPAction{{FloatingIPID: "100", ServerID: "1"}}})

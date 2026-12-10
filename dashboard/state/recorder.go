@@ -1,4 +1,4 @@
-package dashboard
+package state
 
 import (
 	"cmp"
@@ -81,11 +81,6 @@ func (r *Recorder) save(g *Group, events []Event) {
 	}
 	r.listener.Changed()
 }
-
-type noopListener struct{}
-
-func (noopListener) Changed()           {}
-func (noopListener) Checked(CheckEvent) {}
 
 // GroupStarted registers the group.
 func (r *Recorder) GroupStarted(cfg cfgmodel.GroupConfig) {
@@ -208,8 +203,8 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 					c.History = slices.Delete(c.History, 0, over)
 				}
 				r.listener.Checked(CheckEvent{
-					Key: checkKey(g.ID, srv.ID, id), At: u.Timestamp, OK: u.ResultType.Healthy(),
-					Duration: u.Duration, Latency: formatLatency(u.Duration), Error: c.LastError,
+					GroupID: g.ID, ServerID: srv.ID, CheckID: id, At: u.Timestamp, OK: u.ResultType.Healthy(),
+					Duration: u.Duration, Error: c.LastError,
 				})
 			}
 		}
@@ -309,7 +304,7 @@ func findOrAddCheck(g *Group, srv *Server, id string) *Check {
 	// Checks are run once per IP version, with the version appended to the configured ID.
 	configID, ipVersion, _ := strings.Cut(id, "__")
 	c := Check{ID: id, ConfigID: configID, DisplayName: configID, IPVersion: ipVersion}
-	if cfg := g.checkConfig(configID); cfg != nil {
+	if cfg := g.CheckConfig(configID); cfg != nil {
 		c.DisplayName = cfg.DisplayName
 		c.RiseThreshold, c.FallThreshold = cfg.Rise, cfg.Fall
 	}

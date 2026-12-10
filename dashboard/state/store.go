@@ -1,4 +1,4 @@
-package dashboard
+package state
 
 import (
 	"context"

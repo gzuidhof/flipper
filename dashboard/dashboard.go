@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -30,19 +31,19 @@ const (
 
 // Dashboard ties the recorder, the store and the HTTP handlers together.
 type Dashboard struct {
-	store    Store
+	store    state.Store
 	hub      *hub
-	recorder *Recorder
+	recorder *state.Recorder
 	logger   *slog.Logger
 }
 
 // New creates a dashboard backed by the given store.
-func New(store Store, logger *slog.Logger) *Dashboard {
+func New(store state.Store, logger *slog.Logger) *Dashboard {
 	h := newHub()
 	return &Dashboard{
 		store:    store,
 		hub:      h,
-		recorder: NewRecorder(store, logger, h),
+		recorder: state.NewRecorder(store, logger, h),
 		logger:   logger,
 	}
 }
@@ -198,7 +199,7 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 			}
 		case e := <-sub.checks:
 			// Check results are sent right away, so the page can show them as they happen.
-			data, _ := json.Marshal(e) //nolint:errchkjson // Plain struct, can't fail.
+			data, _ := json.Marshal(newCheckMessage(e)) //nolint:errchkjson // Plain struct, can't fail.
 			err = writeEvent("check", string(data))
 		case <-sub.changes:
 			// Renders are throttled; changes until the render is due are included in it.
@@ -220,4 +221,21 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 func (d *Dashboard) internalError(w http.ResponseWriter, err error) {
 	d.logger.Error("Dashboard request failed.", slog.String("error", err.Error()))
 	http.Error(w, "internal server error", http.StatusInternalServerError)
+}
+
+// checkMessage is a check result as the page receives it, to show the check happening.
+type checkMessage struct {
+	// Key identifies the check on the page, see checkKey.
+	Key     string    `json:"key"`
+	At      time.Time `json:"at"`
+	OK      bool      `json:"ok"`
+	Latency string    `json:"latency"`
+	Error   string    `json:"error,omitempty"`
+}
+
+func newCheckMessage(e state.CheckEvent) checkMessage {
+	return checkMessage{
+		Key: checkKey(e.GroupID, e.ServerID, e.CheckID), At: e.At, OK: e.OK,
+		Latency: formatLatency(e.Duration), Error: e.Error,
+	}
 }

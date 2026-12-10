@@ -12,6 +12,7 @@ import (
 	"github.com/gzuidhof/flipper/config"
 	"github.com/gzuidhof/flipper/config/cfgmodel"
 	"github.com/gzuidhof/flipper/dashboard"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/heartbeat"
 	"github.com/gzuidhof/flipper/monitor"
 	"github.com/gzuidhof/flipper/notification"
@@ -68,7 +69,7 @@ func Monitor(ctx context.Context, configFilepath string) error {
 	var monitorOpts []monitor.Option
 	var dash *dashboard.Dashboard
 	if cfg.Server.Enabled {
-		dash = dashboard.New(dashboard.NewMemoryStore(dashboard.DefaultMaxEvents), logger)
+		dash = dashboard.New(state.NewMemoryStore(state.DefaultMaxEvents), logger)
 		monitorOpts = append(monitorOpts, monitor.WithHooks(dash.Hooks()))
 	}
 

@@ -3,6 +3,7 @@ package dashboard
 import (
 	"cmp"
 	"fmt"
+	"github.com/gzuidhof/flipper/dashboard/state"
 	"slices"
 	"time"
 
@@ -34,7 +35,7 @@ type PageData struct {
 	Overall Badge
 	Stats   Stats
 	Groups  []GroupView
-	Events  []Event
+	Events  []state.Event
 }
 
 // Stats are totals over all groups.
@@ -50,18 +51,19 @@ type Stats struct {
 
 // GroupView is a group prepared for display.
 type GroupView struct {
-	Group
+	state.Group
 	Status     Badge
 	Servers    []ServerView
 	Unassigned []FloatingIPView
 	// Outside are floating IPs that point at servers that are not part of the group.
 	Outside []FloatingIPView
-	Graph   Graph
+	// Graph is the group drawn as a graph, only set for the page.
+	Graph Graph
 }
 
 // ServerView is a server prepared for display, with the floating IPs that point at it.
 type ServerView struct {
-	Server
+	state.Server
 	GroupID     string
 	FloatingIPs []FloatingIPView
 	Checks      []CheckView
@@ -71,14 +73,14 @@ type ServerView struct {
 
 // FloatingIPView is a floating IP prepared for display.
 type FloatingIPView struct {
-	FloatingIP
+	state.FloatingIP
 	// MovingTo is the name of the server the floating IP is about to be reassigned to, if any.
 	MovingTo string
 }
 
 // CheckView is a health check prepared for display.
 type CheckView struct {
-	Check
+	state.Check
 	Latency string
 	// Key identifies the check in live check events.
 	Key string
@@ -101,7 +103,7 @@ type Streak struct {
 
 // SampleView is a past check result prepared for display.
 type SampleView struct {
-	Sample
+	state.Sample
 	// Streak describes the run this result is part of, e.g. "Failure 2 of 3 before turning unhealthy".
 	Streak string
 }
@@ -109,7 +111,7 @@ type SampleView struct {
 // checkColors tell the checks of a server apart.
 var checkColors = []string{"#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ca8a04"} //nolint:gochecknoglobals // Constant.
 
-func buildCheckView(groupID string, s Server, i int, c Check) CheckView {
+func buildCheckView(groupID string, s state.Server, i int, c state.Check) CheckView {
 	cv := CheckView{
 		Check:   c,
 		Latency: formatLatency(c.LastDuration),
@@ -125,7 +127,7 @@ func buildCheckView(groupID string, s Server, i int, c Check) CheckView {
 	return cv
 }
 
-func streakFor(c Check) Streak {
+func streakFor(c state.Check) Streak {
 	if len(c.History) == 0 {
 		return Streak{}
 	}
@@ -143,7 +145,7 @@ func streakFor(c Check) Streak {
 	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: "error", Title: fmt.Sprintf("Failed %d times in a row", c.Fall)}
 }
 
-func sampleStreak(c Check, s Sample) string {
+func sampleStreak(c state.Check, s state.Sample) string {
 	if s.OK {
 		if s.State != string(resource.StatusHealthy) && c.RiseThreshold > 1 {
 			return fmt.Sprintf("Pass %d of %d needed to turn healthy", s.Rise, c.RiseThreshold)
@@ -157,22 +159,23 @@ func sampleStreak(c Check, s Sample) string {
 }
 
 // Latency returns the duration of the sample, formatted for display.
-func (s Sample) Latency() string {
+func (s SampleView) Latency() string {
 	return formatLatency(s.Duration)
 }
 
-func buildPage(version string, groups []Group, events []Event) PageData {
+func buildPage(version string, groups []state.Group, events []state.Event) PageData {
 	page := PageData{
 		Version: version,
 		Overall: Badge{Level: "ok", Text: "All systems healthy"},
 		Events:  events,
 	}
 
-	slices.SortStableFunc(groups, func(a, b Group) int {
+	slices.SortStableFunc(groups, func(a, b state.Group) int {
 		return cmp.Or(cmp.Compare(a.DisplayName, b.DisplayName), cmp.Compare(a.ID, b.ID))
 	})
 	for _, g := range groups {
 		gv := buildGroupView(g)
+		gv.Graph = buildGraph(gv)
 		page.Groups = append(page.Groups, gv)
 
 		page.Stats.Groups++
@@ -208,7 +211,7 @@ func buildPage(version string, groups []Group, events []Event) PageData {
 	return page
 }
 
-func buildGroupView(g Group) GroupView {
+func buildGroupView(g state.Group) GroupView {
 	gv := GroupView{Group: g, Status: groupStatus(g)}
 
 	movingTo := map[string]string{}
@@ -241,11 +244,10 @@ func buildGroupView(g Group) GroupView {
 		sv.Mini = buildChart(sv.Checks, miniChartArea, time.Time{})
 		gv.Servers = append(gv.Servers, sv)
 	}
-	gv.Graph = buildGraph(gv)
 	return gv
 }
 
-func groupStatus(g Group) Badge {
+func groupStatus(g state.Group) Badge {
 	unhealthy, unknown := 0, 0
 	for _, s := range g.Servers {
 		switch resource.Status(s.Status) {

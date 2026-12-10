@@ -124,7 +124,10 @@ func buildChart(checks []CheckView, area chartArea, now time.Time) *Chart {
 		}
 		for i := range ticks + 1 {
 			t := first.Add(span * time.Duration(i) / time.Duration(max(1, ticks)))
-			label := formatSpan(now.Sub(t)) + " ago"
+			label := "now"
+			if ago := now.Sub(t); ago >= time.Second {
+				label = formatSpan(ago) + " ago"
+			}
 			chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label})
 		}
 	}
