@@ -117,6 +117,7 @@ func (h *HealthKeeper) updateResourceChanges(
 		if ok {
 			cancelServerWatcher()
 		}
+		delete(h.serverWatcherCancel, server.ID())
 		delete(h.state.Servers, server.ID())
 	}
 }

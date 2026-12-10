@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gzuidhof/flipper/checker"
 	"github.com/gzuidhof/flipper/config/cfgmodel"
 	"github.com/gzuidhof/flipper/notification"
 	"github.com/gzuidhof/flipper/resource"
+	"github.com/stretchr/testify/assert"
 )
 
 // TestHealthKeeperStopsWhileSending checks that the healthkeeper stops when its context is cancelled while it is
@@ -72,4 +75,30 @@ func TestHealthKeeperStopsWhileSending(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("healthkeeper did not stop after its context was cancelled")
 	}
+}
+
+// TestHealthKeeperForgetsRemovedServers checks that the healthkeeper doesn't keep anything of servers that were
+// removed, so it doesn't grow as servers come and go.
+func TestHealthKeeperForgetsRemovedServers(t *testing.T) {
+	t.Parallel()
+	hk := NewHealthKeeper(cfgmodel.GroupConfig{ID: "group"}, slog.New(slog.DiscardHandler), nil,
+		&notification.NoopNotifier{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	checks := make(chan checker.ServerCheckUpdate, 16)
+
+	var previous resource.Group
+	for i := range 5 {
+		next := resource.Group{Servers: []resource.Server{{
+			Provider: resource.ProviderNameMock, MockID: int64(i + 1), ServerName: fmt.Sprint("server-", i),
+		}}}
+		hk.updateResourceChanges(ctx, ResourceUpdate{
+			Sequence: uint64(i + 1), Resources: next, Changeset: resource.NewGroupChangeset(previous, next),
+		}, checks)
+		previous = next
+	}
+
+	// Only the server that is still there is kept.
+	assert.Len(t, hk.serverWatcherCancel, 1)
+	assert.Len(t, hk.state.Servers, 1)
 }
