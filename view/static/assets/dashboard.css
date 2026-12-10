@@ -392,6 +392,7 @@
 .plan:first-child { border-top: none; }
 .plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.6em; margin-bottom: 0.45em; }
 .plan-id { font-size: 0.72rem; }
+.plan .badge { padding: 0.1em 0.45em; border-radius: 4px; }
 
 /* The moves of a plan: floating IP, from server, to server. */
 .plan-moves { display: grid; gap: 0.3em; list-style: none; }
