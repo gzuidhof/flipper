@@ -8,10 +8,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/gzuidhof/flipper/dashboard/state"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +77,7 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 			d.internalError(w, err)
 			return
 		}
-		events, err := d.store.Events(r.Context(), eventLimit)
+		events, err := d.store.Events(r.Context(), 0, eventLimit)
 		if err != nil {
 			d.internalError(w, err)
 			return
@@ -88,6 +90,23 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 
 	mux.HandleFunc("GET /v1/state/stream", func(w http.ResponseWriter, r *http.Request) {
 		d.stream(w, r, page)
+	})
+
+	// All activity, a page at a time.
+	activity := template.Page[ActivityData](engine, "activity")
+	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+		data, err := d.activityData(r)
+		var badRequest badRequestError
+		if errors.As(err, &badRequest) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err == nil {
+			err = template.RenderTemplateHTML(activity, w, data)
+		}
+		if err != nil {
+			d.internalError(w, err)
+		}
 	})
 
 	// The details of a server, as an HTML fragment for the detail panel.
@@ -129,7 +148,7 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, fmt.Errorf("failed to load groups: %w", err)
 	}
-	events, err := d.store.Events(ctx, eventLimit)
+	events, err := d.store.Events(ctx, 0, eventLimit)
 	if err != nil {
 		return PageData{}, fmt.Errorf("failed to load events: %w", err)
 	}
@@ -256,3 +275,42 @@ func (d *Dashboard) history(ctx context.Context) historyFunc {
 		return buckets
 	}
 }
+
+// activityPageSize is the number of events on a page of the activity page.
+const activityPageSize = 100
+
+// ActivityData is a page of the activity page.
+type ActivityData struct {
+	Events []state.Event
+	// Before is the sequence number the page starts before, 0 for the newest events.
+	Before uint64
+	// Older is the sequence number to start the next (older) page before, 0 if there are no older events.
+	Older uint64
+}
+
+func (d *Dashboard) activityData(r *http.Request) (ActivityData, error) {
+	var data ActivityData
+	if before := r.URL.Query().Get("before"); before != "" {
+		seq, err := strconv.ParseUint(before, 10, 64)
+		if err != nil {
+			return data, badRequestError{fmt.Sprintf("invalid before %q", before)}
+		}
+		data.Before = seq
+	}
+	// One more than a page, to tell whether there are older events.
+	events, err := d.store.Events(r.Context(), data.Before, activityPageSize+1)
+	if err != nil {
+		return data, fmt.Errorf("failed to load events: %w", err)
+	}
+	if len(events) > activityPageSize {
+		events = events[:activityPageSize]
+		data.Older = events[len(events)-1].Seq
+	}
+	data.Events = events
+	return data, nil
+}
+
+// badRequestError is an error in a request.
+type badRequestError struct{ msg string }
+
+func (e badRequestError) Error() string { return e.msg }

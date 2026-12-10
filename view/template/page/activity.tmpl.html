@@ -1,0 +1,29 @@
+{{ template "simple_layout" . }}
+
+{{ define "title" }}Activity · Flipper{{ end }}
+
+{{ define "page_head" }}
+<link rel="stylesheet" href="{{ asset "dashboard.css" }}" />
+{{ end }}
+
+{{ define "content" }}
+<div class="dash">
+    <p class="back"><a href="/">← Dashboard</a></p>
+    <section class="card activity">
+        <div class="activity-head">
+            <h2>Activity</h2>
+            <span class="muted small-text">The last 7 days, up to 10,000 events.</span>
+        </div>
+        {{ if .Events }}
+        <ol class="events">{{ range .Events }}{{ template "event" . }}{{ end }}</ol>
+        {{ else }}
+        <p class="muted">No {{ if .Before }}older {{ end }}events.</p>
+        {{ end }}
+        <p class="pager">
+            {{ if .Before }}<a href="/activity">← Newest</a>{{ end }}
+            {{ if .Older }}<a href="/activity?before={{ .Older }}">Older →</a>{{ end }}
+        </p>
+    </section>
+</div>
+<script src="{{ asset "dashboard.js" }}" defer></script>
+{{ end }}

@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -22,19 +23,20 @@ type Store interface {
 
 	// AppendEvent adds an event to the log, assigning it the next sequence number.
 	AppendEvent(ctx context.Context, e Event) error
-	// Events returns up to limit of the most recent events, newest first.
-	Events(ctx context.Context, limit int) ([]Event, error)
+	// Events returns up to limit events, newest first: the most recent ones if before is 0, else the ones before
+	// the event with sequence number before.
+	Events(ctx context.Context, before uint64, limit int) ([]Event, error)
 
 	// AddCheckResult adds a check result to the history of a check. Results of a check arrive in order. The
-	// history is kept in buckets of BucketSize, for HistoryRetention.
+	// history is kept in buckets of BucketSize for FineRetention, then of CoarseBucketSize up to HistoryRetention.
 	AddCheckResult(ctx context.Context, key CheckKey, at time.Time, ok bool, d time.Duration) error
 	// CheckHistory returns the history of a check from since, merged into buckets of size (a multiple of
 	// BucketSize), oldest first. Buckets without results are left out.
 	CheckHistory(ctx context.Context, key CheckKey, since time.Time, size time.Duration) ([]Bucket, error)
 }
 
-// MemoryStore is a Store that keeps everything in memory. It keeps a bounded number of events, and check history
-// for HistoryRetention.
+// MemoryStore is a Store that keeps everything in memory. It keeps events for EventRetention (up to a maximum
+// number), and check history for HistoryRetention.
 type MemoryStore struct {
 	mu sync.RWMutex
 
@@ -47,14 +49,17 @@ type MemoryStore struct {
 
 	// The check history has its own lock: it is written on every check result.
 	historyMu sync.RWMutex
-	history   map[CheckKey][]Bucket // oldest first
+	history   map[CheckKey]*checkHistory
 	lastSweep time.Time
 }
 
 var _ Store = (*MemoryStore)(nil)
 
-// DefaultMaxEvents is the number of events a MemoryStore keeps by default.
-const DefaultMaxEvents = 1000
+// A MemoryStore keeps events for EventRetention, and at most DefaultMaxEvents by default.
+const (
+	EventRetention   = 7 * 24 * time.Hour
+	DefaultMaxEvents = 10000
+)
 
 // NewMemoryStore creates an empty in-memory store that keeps up to maxEvents events.
 // If maxEvents is not positive, DefaultMaxEvents is used.
@@ -65,7 +70,7 @@ func NewMemoryStore(maxEvents int) *MemoryStore {
 	return &MemoryStore{
 		groups:    make(map[string]Group),
 		maxEvents: maxEvents,
-		history:   make(map[CheckKey][]Bucket),
+		history:   make(map[CheckKey]*checkHistory),
 	}
 }
 
@@ -95,7 +100,7 @@ func (s *MemoryStore) Groups(_ context.Context) ([]Group, error) {
 	return groups, nil
 }
 
-// AppendEvent adds an event to the log, dropping the oldest events if there are too many.
+// AppendEvent adds an event to the log, dropping events that are too old or too many.
 func (s *MemoryStore) AppendEvent(_ context.Context, e Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,20 +108,38 @@ func (s *MemoryStore) AppendEvent(_ context.Context, e Event) error {
 	s.seq++
 	e.Seq = s.seq
 	s.events = append(s.events, e)
-	if over := len(s.events) - s.maxEvents; over > 0 {
-		s.events = slices.Delete(s.events, 0, over)
+
+	// Trim in batches, so the log isn't shifted on every event once it is full.
+	drop := 0
+	if over := len(s.events) - s.maxEvents; over > s.maxEvents/10 {
+		drop = over
+	}
+	cutoff := e.Time.Add(-EventRetention)
+	for drop < len(s.events) && s.events[drop].Time.Before(cutoff) {
+		drop++
+	}
+	if drop > 0 {
+		s.events = slices.Delete(s.events, 0, drop)
 	}
 	return nil
 }
 
-// Events returns up to limit of the most recent events, newest first.
-func (s *MemoryStore) Events(_ context.Context, limit int) ([]Event, error) {
+// Events returns up to limit events, newest first: the most recent ones if before is 0, else the ones before the
+// event with sequence number before.
+func (s *MemoryStore) Events(_ context.Context, before uint64, limit int) ([]Event, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	n := min(limit, len(s.events))
+	// Events are ordered by sequence number.
+	end := len(s.events)
+	if before > 0 {
+		end, _ = slices.BinarySearchFunc(s.events, before, func(e Event, seq uint64) int {
+			return cmp.Compare(e.Seq, seq)
+		})
+	}
+	n := min(limit, end)
 	events := make([]Event, 0, n)
-	for i := len(s.events) - 1; i >= len(s.events)-n; i-- {
+	for i := end - 1; i >= end-n; i-- {
 		events = append(events, s.events[i])
 	}
 	return events, nil

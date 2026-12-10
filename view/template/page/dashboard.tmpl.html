@@ -35,8 +35,6 @@
 <script src="{{ asset "dashboard.js" }}" defer></script>
 {{ end }}
 
-{{/* "iso" formats a time for a datetime attribute, which the script shows in the viewer's time zone. */}}
-{{ define "iso" }}{{ .UTC.Format "2006-01-02T15:04:05.000Z07:00" }}{{ end }}
 
 {{/* "btip" renders the attributes of a bucket of check results (a ChartPoint) that its tooltip shows. */}}
 {{ define "btip" }}data-tip data-kind="bucket" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-count="{{ .Count }}" data-failures="{{ .Failures }}" data-avg="{{ .AvgLabel }}" data-max="{{ .MaxLatency }}"{{ end }}
@@ -84,23 +82,18 @@
     {{ if .Events }}
     <ol class="events">
         {{ range .Events }}
-        <li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}">
-            <time class="ev-time mono" datetime="{{ template "iso" .Time }}" data-clock>{{ .Time.UTC.Format "15:04:05" }} UTC</time>
-            <span class="ev-dot"></span>
-            <div class="ev-body">
-                <span class="ev-group">{{ .GroupName }}</span>
-                <span class="ev-msg">{{ .Message }}</span>
-                {{ if .Detail }}<pre class="ev-detail">{{ .Detail }}</pre>{{ end }}
-            </div>
-        </li>
+        {{ template "event" . }}
         {{ end }}
     </ol>
-    {{ if gt (len .Events) 10 }}
-    <button type="button" class="link-button" data-toggle-activity>
-        <span class="when-collapsed">Show {{ sub (len .Events) 10 }} more</span>
-        <span class="when-expanded">Show less</span>
-    </button>
-    {{ end }}
+    <div class="activity-foot">
+        {{ if gt (len .Events) 10 }}
+        <button type="button" class="link-button" data-toggle-activity>
+            <span class="when-collapsed">Show {{ sub (len .Events) 10 }} more</span>
+            <span class="when-expanded">Show less</span>
+        </button>
+        {{ end }}
+        <a class="activity-all-link" href="/activity">All activity of the last 7 days →</a>
+    </div>
     {{ else }}
     <p class="muted">Nothing happened yet.</p>
     {{ end }}
@@ -442,6 +435,7 @@
         {{ with .Server.IPv6 }}<div><dt>IPv6</dt><dd class="mono">{{ . }}{{ template "copy" . }}</dd></div>{{ end }}
         <div><dt>ID</dt><dd class="mono">{{ .Server.ID }}{{ template "copy" .Server.ID }}</dd></div>
         {{ with .Server.Availability }}<div><dt>Checks passed, last {{ .Span }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}
+        {{ with .Week }}{{ if or (not $.Server.Availability) (ne .Span $.Server.Availability.Span) }}<div><dt>Checks passed, last {{ .Span }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}{{ end }}
     </dl>
 
     <h3>Floating IPs</h3>
@@ -483,7 +477,7 @@
     </svg>
     <p class="legend">
         {{ range .Series }}<span>{{ template "swatch" .Color }} {{ .Label }}</span>{{ end }}
-        <span class="muted">Average latency per {{ if eq $.Range "1h" }}minute{{ else if eq $.Range "6h" }}5 minutes{{ else }}15 minutes{{ end }}, failures as red diamonds along the top.</span>
+        <span class="muted">Average latency {{ $.RangePer }}, failures as red diamonds along the top.</span>
     </p>
     {{ else }}
     <p class="muted">No results in the last {{ .Range }}.</p>

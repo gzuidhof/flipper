@@ -377,6 +377,7 @@ func TestRenderCharts(t *testing.T) {
 	require.NoError(t, template.Page[ServerDetail](engine, "dashboard").ExecuteBlock(&panel, "server_detail", detail))
 	assert.Contains(t, panel.String(), `class="large-chart"`)
 	assert.Contains(t, panel.String(), `data-chart-range="24h" aria-selected="true"`)
+	assert.Contains(t, panel.String(), `data-chart-range="7d"`)
 	assert.Contains(t, panel.String(), "per 15 minutes")
 	// The history starts one bucket into the 24 hours, so the chart does too.
 	assert.Contains(t, panel.String(), "23h 45m ago")
@@ -425,7 +426,7 @@ func TestAvailability(t *testing.T) {
 			}
 			return []state.Bucket{{Start: first.Truncate(size), Count: count, Failures: count - passed}}
 		}
-		return availabilityFor(hist, state.CheckKey{}, now)
+		return availabilityFor(hist, state.CheckKey{}, now, availabilitySpan)
 	}
 	long := now.Add(-25 * time.Hour)
 
@@ -441,4 +442,44 @@ func TestAvailability(t *testing.T) {
 	// A history shorter than a day starts at the minute of its first result.
 	assert.Equal(t, "2h 10m", of(10, 10, now.Add(-130*time.Minute)).Span())
 	assert.Equal(t, "10m", of(10, 10, now.Add(-10*time.Minute)).Span())
+}
+
+func TestActivityPage(t *testing.T) {
+	t.Parallel()
+	d := New(state.NewMemoryStore(0), slog.Default())
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock"})
+	// Each poll failure and recovery is an event: a page and a half of them.
+	for range 75 {
+		d.recorder.ResourcesPolled("g", time.Now(), errors.New("boom"))
+		d.recorder.ResourcesPolled("g", time.Now(), nil)
+	}
+
+	mux := http.NewServeMux()
+	d.RegisterRoutes(mux, template.NewEmbedded())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	get := func(path string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path) //nolint:noctx // Test.
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(body)
+	}
+
+	status, page := get("/activity")
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, activityPageSize, strings.Count(page, `<li class="event`))
+	assert.Contains(t, page, `data-key="event-151"`) // The newest.
+	assert.Contains(t, page, `href="/activity?before=52"`)
+
+	_, older := get("/activity?before=52")
+	assert.Equal(t, 51, strings.Count(older, `<li class="event`))
+	assert.Contains(t, older, `data-key="event-1"`)
+	assert.NotContains(t, older, "Older →")
+	assert.Contains(t, older, "← Newest")
+
+	status, _ = get("/activity?before=nope")
+	assert.Equal(t, http.StatusBadRequest, status)
 }

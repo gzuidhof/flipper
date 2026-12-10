@@ -25,14 +25,14 @@ func TestMemoryStoreEvents(t *testing.T) {
 		require.NoError(t, s.AppendEvent(ctx, Event{Message: msg}))
 	}
 
-	events, err := s.Events(ctx, 10)
+	events, err := s.Events(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, events, 3)
 	assert.Equal(t, "d", events[0].Message)
 	assert.Equal(t, uint64(4), events[0].Seq)
 	assert.Equal(t, "b", events[2].Message)
 
-	events, err = s.Events(ctx, 1)
+	events, err = s.Events(ctx, 0, 1)
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	assert.Equal(t, "d", events[0].Message)
@@ -71,7 +71,7 @@ func testState(target string) plan.State {
 
 func messages(t *testing.T, s Store) []string {
 	t.Helper()
-	events, err := s.Events(context.Background(), 100)
+	events, err := s.Events(context.Background(), 0, 100)
 	require.NoError(t, err)
 	msgs := make([]string, 0, len(events))
 	for i := len(events) - 1; i >= 0; i-- {
@@ -223,14 +223,54 @@ func TestCheckHistoryRetention(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	require.NoError(t, s.AddCheckResult(ctx, gone, start, true, time.Millisecond))
-	// A day and a bit of results, every minute.
-	for i := range int(HistoryRetention/time.Minute) + 30 {
+	// Eight days of results, every minute.
+	minutes := int((HistoryRetention + 24*time.Hour) / time.Minute)
+	for i := range minutes {
 		require.NoError(t, s.AddCheckResult(ctx, key, start.Add(time.Duration(i)*time.Minute), true, time.Millisecond))
 	}
+	last := start.Add(time.Duration(minutes-1) * time.Minute)
 
-	assert.Len(t, s.history[key], int(HistoryRetention/BucketSize))
+	// The last day by the minute, the six days before by the quarter hour.
+	h := s.history[key]
+	assert.Len(t, h.fine, int(FineRetention/BucketSize))
+	assert.Len(t, h.coarse, int((HistoryRetention-FineRetention)/CoarseBucketSize))
+	assert.Equal(t, 15, h.coarse[0].Count)
 	// The check that stopped reporting is dropped once its history is too old.
 	assert.NotContains(t, s.history, gone)
+
+	// A week, merged into hours: the coarse and fine buckets line up.
+	hours, err := s.CheckHistory(ctx, key, last.Add(-HistoryRetention), time.Hour)
+	require.NoError(t, err)
+	assert.Len(t, hours, int(HistoryRetention/time.Hour)) // The last result is at the end of an hour.
+	total := 0
+	for _, b := range hours {
+		total += b.Count
+	}
+	assert.Equal(t, len(h.fine)+15*len(h.coarse), total)
+}
+
+func TestEventsRetentionAndPaging(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := NewMemoryStore(0)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	// Eight days of an event every hour.
+	for i := range 8 * 24 {
+		require.NoError(t, s.AppendEvent(ctx, Event{Time: start.Add(time.Duration(i) * time.Hour)}))
+	}
+	assert.Len(t, s.events, 7*24+1) // Exactly 7 days back is still kept.
+
+	latest, err := s.Events(ctx, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(8*24), latest[0].Seq)
+	older, err := s.Events(ctx, latest[9].Seq, 10)
+	require.NoError(t, err)
+	assert.Equal(t, latest[9].Seq-1, older[0].Seq)
+	assert.Len(t, older, 10)
+	oldest, err := s.Events(ctx, s.events[2].Seq, 10)
+	require.NoError(t, err)
+	assert.Len(t, oldest, 2)
 }
 
 func TestRecorderNotified(t *testing.T) {

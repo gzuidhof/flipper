@@ -53,15 +53,18 @@ type chartRange struct {
 	Name string
 	Span time.Duration
 	Size time.Duration
+	// Per describes the size of the buckets, e.g. "per minute".
+	Per string
 }
 
 // chartRanges are the ranges the detail panel can show, the first is the default.
 //
 //nolint:gochecknoglobals // Constant.
 var chartRanges = []chartRange{
-	{"1h", time.Hour, time.Minute},
-	{"6h", 6 * time.Hour, 5 * time.Minute},
-	{"24h", 24 * time.Hour, 15 * time.Minute},
+	{"1h", time.Hour, time.Minute, "per minute"},
+	{"6h", 6 * time.Hour, 5 * time.Minute, "per 5 minutes"},
+	{"24h", 24 * time.Hour, 15 * time.Minute, "per 15 minutes"},
+	{"7d", 7 * 24 * time.Hour, time.Hour, "per hour"},
 }
 
 func newChartWindow(now time.Time, span, size time.Duration) chartWindow {

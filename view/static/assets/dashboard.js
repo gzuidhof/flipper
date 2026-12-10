@@ -1,6 +1,21 @@
 // Live dashboard: view mode, live updates over server-sent events, check pings, tooltips, the server
 // detail panel and copy buttons.
 (() => {
+    // Pages without the live dashboard, like the activity page, only show their times in the viewer's time zone.
+    if (!document.getElementById("dashboard")) {
+        const today = new Date().toDateString();
+        for (const el of document.querySelectorAll("time[datetime]")) {
+            const d = new Date(el.dateTime);
+            el.title = d.toLocaleString();
+            if (el.hasAttribute("data-clock")) {
+                el.textContent = d.toDateString() === today
+                    ? d.toLocaleTimeString()
+                    : d.toLocaleDateString() + " " + d.toLocaleTimeString();
+            }
+        }
+        return;
+    }
+
     // Live updates are morphed into the page: elements that still match are kept and only their attributes and
     // text are updated. That keeps text selection, focus and hover working while the page updates every second.
     // Elements with an id or data-key are matched by it, others by their position and tag.

@@ -433,6 +433,10 @@
 .ev-detail { color: var(--muted); }
 
 .dash[data-activity="collapsed"] .events > li:nth-child(n+11) { display: none; }
+.activity-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5em 1em; }
+.activity-all-link { margin-top: 0.6em; font-size: 0.8rem; }
+.back { margin-bottom: 0.9em; font-size: 0.85rem; }
+.pager { display: flex; justify-content: space-between; margin-top: 0.8em; font-size: 0.85rem; }
 .dash[data-activity="all"] .when-collapsed,
 .dash[data-activity="collapsed"] .when-expanded { display: none; }
 

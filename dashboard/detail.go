@@ -10,8 +10,12 @@ import (
 // ServerDetail is everything the detail panel of a server shows.
 type ServerDetail struct {
 	// Range is the name of the period the chart shows, Ranges are the names of all of them.
-	Range     string
-	Ranges    []string
+	Range  string
+	Ranges []string
+	// RangePer describes the size of the chart's buckets, e.g. "per minute".
+	RangePer string
+	// Week is the share of the server's check results that passed in the last 7 days, nil without history.
+	Week      *Availability
 	GroupID   string
 	GroupName string
 	ReadOnly  bool
@@ -54,6 +58,7 @@ func buildServerDetail(
 
 	d := ServerDetail{
 		Range:     rng.Name,
+		RangePer:  rng.Per,
 		GroupID:   g.ID,
 		GroupName: g.DisplayName,
 		ReadOnly:  g.ReadOnly,
@@ -63,12 +68,15 @@ func buildServerDetail(
 	for _, r := range chartRanges {
 		d.Ranges = append(d.Ranges, r.Name)
 	}
+	week := &Availability{}
 	for _, c := range sv.Checks {
+		week.add(availabilityFor(hist, state.CheckKey{GroupID: g.ID, ServerID: sv.ID, CheckID: c.ID}, now, weekSpan))
 		d.Checks = append(d.Checks, CheckDetail{CheckView: c, Config: g.CheckConfig(c.ConfigID)})
 		for _, s := range c.Samples {
 			d.Results = append(d.Results, ResultRow{SampleView: s, Check: checkLabel(c.Check), Color: c.Color})
 		}
 	}
+	d.Week = week.finish()
 	slices.SortStableFunc(d.Results, func(a, b ResultRow) int { return cmp.Compare(b.At.UnixNano(), a.At.UnixNano()) })
 
 	for _, a := range g.PendingActions {

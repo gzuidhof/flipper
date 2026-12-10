@@ -6,11 +6,34 @@ import (
 	"time"
 )
 
-// Check results are kept for HistoryRetention, in buckets of BucketSize.
+// Check results are kept in buckets of BucketSize for FineRetention, then in buckets of CoarseBucketSize up to
+// HistoryRetention.
 const (
 	BucketSize       = time.Minute
-	HistoryRetention = 24 * time.Hour
+	FineRetention    = 24 * time.Hour
+	CoarseBucketSize = 15 * time.Minute
+	HistoryRetention = 7 * 24 * time.Hour
 )
+
+// checkHistory is the history of a check in a MemoryStore.
+type checkHistory struct {
+	// coarse are buckets of CoarseBucketSize older than FineRetention, oldest first.
+	coarse []Bucket
+	// fine are buckets of BucketSize of the last FineRetention, oldest first.
+	fine []Bucket
+}
+
+// newest returns the start of the newest bucket, zero if there is none.
+func (h *checkHistory) newest() time.Time {
+	switch {
+	case len(h.fine) > 0:
+		return h.fine[len(h.fine)-1].Start
+	case len(h.coarse) > 0:
+		return h.coarse[len(h.coarse)-1].Start
+	default:
+		return time.Time{}
+	}
+}
 
 // CheckKey identifies a check of a server in a group.
 type CheckKey struct {
@@ -67,36 +90,58 @@ const historySweepInterval = 10 * time.Minute
 // AddCheckResult adds a check result to the history of a check.
 func (s *MemoryStore) AddCheckResult(_ context.Context, key CheckKey, at time.Time, ok bool, d time.Duration) error {
 	start := at.Truncate(BucketSize)
-	cutoff := at.Add(-HistoryRetention)
 
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 
-	buckets := s.history[key]
-	switch n := len(buckets); {
-	case n > 0 && !start.After(buckets[n-1].Start):
+	h := s.history[key]
+	if h == nil {
+		h = &checkHistory{}
+		s.history[key] = h
+	}
+	switch n := len(h.fine); {
+	case n > 0 && !start.After(h.fine[n-1].Start):
 		// The current bucket, or (if results arrive slightly out of order) an earlier one.
 		i := n - 1
-		for i > 0 && buckets[i].Start.After(start) {
+		for i > 0 && h.fine[i].Start.After(start) {
 			i--
 		}
-		buckets[i].add(ok, d)
+		h.fine[i].add(ok, d)
 	default:
 		b := Bucket{Start: start}
 		b.add(ok, d)
-		buckets = append(buckets, b)
+		h.fine = append(h.fine, b)
 	}
-	// Drop what is too old. Results arrive in order, so it is at the front.
-	if i := slices.IndexFunc(buckets, func(b Bucket) bool { return b.Start.After(cutoff) }); i > 0 {
-		buckets = slices.Delete(buckets, 0, i)
+
+	// Minute buckets older than FineRetention are merged into coarse buckets. Results arrive in order, so the
+	// old buckets are at the front.
+	fineCutoff := at.Add(-FineRetention)
+	old := 0
+	for old < len(h.fine) && !h.fine[old].Start.After(fineCutoff) {
+		b := h.fine[old]
+		b.Start = b.Start.Truncate(CoarseBucketSize)
+		if n := len(h.coarse); n > 0 && h.coarse[n-1].Start.Equal(b.Start) {
+			h.coarse[n-1].merge(b)
+		} else {
+			h.coarse = append(h.coarse, b)
+		}
+		old++
 	}
-	s.history[key] = buckets
+	h.fine = slices.Delete(h.fine, 0, old)
+
+	// Coarse buckets older than HistoryRetention are dropped.
+	cutoff := at.Add(-HistoryRetention)
+	if i := slices.IndexFunc(h.coarse, func(b Bucket) bool { return b.Start.After(cutoff) }); i > 0 {
+		h.coarse = slices.Delete(h.coarse, 0, i)
+	} else if i < 0 {
+		h.coarse = h.coarse[:0]
+	}
 
 	// Checks of servers that were removed stop reporting: drop their history once it is too old.
 	if at.Sub(s.lastSweep) > historySweepInterval {
 		s.lastSweep = at
-		for k, bs := range s.history {
-			if len(bs) == 0 || !bs[len(bs)-1].Start.After(cutoff) {
+		for k, other := range s.history {
+			if !other.newest().After(cutoff) {
 				delete(s.history, k)
 			}
 		}
@@ -105,25 +150,37 @@ func (s *MemoryStore) AddCheckResult(_ context.Context, key CheckKey, at time.Ti
 }
 
 // CheckHistory returns the history of a check from since, merged into buckets of size (a multiple of
-// BucketSize), oldest first. Buckets without results are left out.
+// BucketSize), oldest first. Buckets without results are left out. History older than FineRetention is only kept
+// in buckets of CoarseBucketSize, so it comes back in buckets of at least that size.
 func (s *MemoryStore) CheckHistory(_ context.Context, key CheckKey, since time.Time, size time.Duration) ([]Bucket, error) {
 	size = max(size, BucketSize)
 
 	s.historyMu.RLock()
 	defer s.historyMu.RUnlock()
 
+	h := s.history[key]
+	if h == nil {
+		return nil, nil
+	}
 	var out []Bucket
-	for _, b := range s.history[key] {
-		if b.Start.Before(since.Truncate(BucketSize)) {
-			continue
+	add := func(b Bucket, bucketSize time.Duration) {
+		// Buckets that end before since are left out.
+		if !b.Start.Add(bucketSize).After(since) {
+			return
 		}
-		start := b.Start.Truncate(size)
+		start := b.Start.Truncate(max(size, bucketSize))
 		if n := len(out); n > 0 && out[n-1].Start.Equal(start) {
 			out[n-1].merge(b)
-			continue
+			return
 		}
 		b.Start = start
 		out = append(out, b)
+	}
+	for _, b := range h.coarse {
+		add(b, CoarseBucketSize)
+	}
+	for _, b := range h.fine {
+		add(b, BucketSize)
 	}
 	return out, nil
 }

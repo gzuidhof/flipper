@@ -48,8 +48,11 @@ func certFor(c state.Check, now time.Time) *Cert {
 	return cert
 }
 
-// availabilitySpan is the period availability is computed over.
-const availabilitySpan = 24 * time.Hour
+// Availability is shown over the last day, and in the detail panel also over the last week.
+const (
+	availabilitySpan = 24 * time.Hour
+	weekSpan         = 7 * 24 * time.Hour
+)
 
 // Availability is the share of check results that passed over a period of time.
 type Availability struct {
@@ -101,12 +104,12 @@ func (a *Availability) finish() *Availability {
 	return a
 }
 
-// availabilityFor returns the availability of a check over the last 24 hours, nil if it has no results.
-func availabilityFor(hist historyFunc, key state.CheckKey, now time.Time) *Availability {
+// availabilityFor returns the availability of a check over the span up to now, nil if it has no results.
+func availabilityFor(hist historyFunc, key state.CheckKey, now time.Time, span time.Duration) *Availability {
 	if hist == nil {
 		return nil
 	}
-	since := now.Add(-availabilitySpan)
+	since := now.Add(-span)
 	hours := hist(key, since, time.Hour)
 	if len(hours) == 0 {
 		return nil

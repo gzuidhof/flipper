@@ -155,7 +155,7 @@ func buildCheckView(groupID string, s state.Server, i int, c state.Check, hist h
 		cv.Buckets = hist(key, w.Since, w.Size)
 	}
 	cv.Cert = certFor(c, w.Until)
-	cv.Availability = availabilityFor(hist, key, w.Until)
+	cv.Availability = availabilityFor(hist, key, w.Until, availabilitySpan)
 	return cv
 }
 
