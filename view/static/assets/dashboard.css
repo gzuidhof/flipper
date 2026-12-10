@@ -746,8 +746,8 @@ body.panel-open { overflow: hidden; }
 .results tr[hidden] { display: none; }
 
 /* The time zone switch in the (dark) footer. */
-footer .time-zone { margin-top: 1.2em; color: #777; }
-.zone-switch { display: inline-flex; gap: 0.15em; margin-left: 0.3em; }
+footer .time-zone { margin-bottom: 1em; color: #777; }
+.zone-switch { display: inline-flex; gap: 0.15em; margin-left: 0.2em; }
 .zone-switch button {
     padding: 0.05em 0.45em;
     border: 1px solid transparent;

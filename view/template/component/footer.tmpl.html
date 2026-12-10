@@ -1,6 +1,6 @@
 {{ define "footer" }}
 <footer>
-    
+    {{ block "footer_extra" . }}{{ end }}
     <p class="explainer">
         <a href="https://github.com/gzuidhof/flipper"><strong>Flipper</strong></a> is an open source tool that makes sure re-assignable IPs are always pointed at healthy targets.
     </p>
@@ -11,7 +11,6 @@
         <img class="logo" src="{{ asset "logo-white.svg" }}" alt="Flipper logo">
     </a>
 
-    {{ block "footer_extra" . }}{{ end }}
     <p class="ta-center small">
         <a href="/v1/health">Health</a> | <a href="/v1/version">Version</a> | <a href="/v1/state">State (JSON)</a> | <a href="https://github.com/gzuidhof/flipper">Documentation</a>
     </p>
