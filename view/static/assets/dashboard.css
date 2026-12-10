@@ -187,7 +187,8 @@
 
 .servers {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    /* At most two cards in a row within the page's width, so each has room for its checks. */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
     gap: 0.9em;
     margin-top: 1em;
 }
