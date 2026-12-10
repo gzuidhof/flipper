@@ -303,3 +303,8 @@
     text-underline-offset: 2px;
     cursor: pointer;
 }
+
+/* Check history bubbles in the graph */
+.g-bubble { fill: var(--ok); opacity: 0.6; }
+.g-bubble-bad { fill: var(--error); opacity: 1; }
+.g-bubble:hover { opacity: 1; stroke: #000; stroke-width: 1; }

@@ -337,6 +337,8 @@
             <title>{{ .Title }}</title>
             <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
             <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
+            {{ $cy := .CY }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}"><title>{{ .Title }}</title></circle>{{ end }}
         </g>
         {{ end }}
     </g>

@@ -219,3 +219,20 @@ func TestHandlers(t *testing.T) {
 	assert.JSONEq(t, `{"key":"g/1/health__ipv4","at":"0001-01-01T00:00:00Z","ok":true,"duration":0,"latency":"1.2 ms"}`,
 		readEvent())
 }
+
+func TestHistoryBubbles(t *testing.T) {
+	t.Parallel()
+	var history []Sample
+	for i := range 25 {
+		history = append(history, Sample{OK: i != 24, Error: "boom"})
+	}
+
+	bubbles := historyBubblesFor(history)
+	require.Len(t, bubbles, historyBubbles)
+	last := bubbles[len(bubbles)-1]
+	assert.Equal(t, serverWidth-14, last.CX)
+	assert.False(t, last.OK)
+	assert.Contains(t, last.Title, "boom")
+	assert.Equal(t, last.CX-historyBubbleStep, bubbles[len(bubbles)-2].CX)
+	assert.Empty(t, historyBubblesFor(nil))
+}

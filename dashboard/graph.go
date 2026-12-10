@@ -17,13 +17,17 @@ const (
 
 	serverWidth      = 330
 	serverHeadHeight = 52
-	checkRowHeight   = 20
-	checksPerRow     = 2
+	checkRowHeight   = 19
 	serverPadBottom  = 10
+
+	// Each check row ends in its most recent results, newest on the right.
+	historyBubbles      = 20
+	historyBubbleRadius = 2.5
+	historyBubbleStep   = 7
 
 	fipNameMax    = 24
 	serverNameMax = 28
-	checkLabelMax = 16
+	checkLabelMax = 20
 )
 
 // Graph is a group drawn as floating IPs (left) pointing at servers (right).
@@ -63,11 +67,20 @@ type GraphServer struct {
 
 // GraphCheck is a check drawn inside a server node, relative to the node.
 type GraphCheck struct {
-	CX, CY int
-	Key    string
-	Label  string
-	Title  string
-	Level  string
+	CX, CY  int
+	Key     string
+	Label   string
+	Title   string
+	Level   string
+	History []GraphSample
+}
+
+// GraphSample is a past check result, drawn as a bubble.
+type GraphSample struct {
+	CX    int
+	R     float64
+	OK    bool
+	Title string
 }
 
 // GraphEdge is a line from a floating IP to a server.
@@ -106,19 +119,16 @@ func buildGraph(gv GroupView) Graph {
 				title += " · " + l
 			}
 			node.Checks = append(node.Checks, GraphCheck{
-				CX:    20 + (j%checksPerRow)*(serverWidth-24)/checksPerRow,
-				CY:    serverHeadHeight + (j/checksPerRow)*checkRowHeight + 4,
-				Key:   checkKey(gv.ID, s.ID, c.ID),
-				Label: truncate(label, checkLabelMax),
-				Title: title,
-				Level: statusLevel(c.State),
+				CX:      20,
+				CY:      serverHeadHeight + j*checkRowHeight + 4,
+				Key:     checkKey(gv.ID, s.ID, c.ID),
+				Label:   truncate(label, checkLabelMax),
+				Title:   title,
+				Level:   statusLevel(c.State),
+				History: historyBubblesFor(c.History),
 			})
 		}
-		rows := (len(s.Checks) + checksPerRow - 1) / checksPerRow
-		height := serverHeadHeight + rows*checkRowHeight + serverPadBottom
-		if rows == 0 {
-			height = serverHeadHeight + serverPadBottom
-		}
+		height := serverHeadHeight + len(s.Checks)*checkRowHeight + serverPadBottom
 		node.GraphBox = GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: height}
 		g.Servers = append(g.Servers, node)
 		y += height + nodeGap
@@ -241,6 +251,28 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 		return -1
 	})
 	return out
+}
+
+// historyBubblesFor lays out the most recent samples right-aligned in a check row.
+func historyBubblesFor(history []Sample) []GraphSample {
+	history = history[max(0, len(history)-historyBubbles):]
+	bubbles := make([]GraphSample, 0, len(history))
+	last := serverWidth - 14
+	for i, s := range history {
+		title := s.At.UTC().Format("15:04:05") + " UTC · "
+		if s.OK {
+			title += formatLatency(s.Duration)
+		} else {
+			title += s.Error
+		}
+		bubbles = append(bubbles, GraphSample{
+			CX:    last - (len(history)-1-i)*historyBubbleStep,
+			R:     historyBubbleRadius,
+			OK:    s.OK,
+			Title: title,
+		})
+	}
+	return bubbles
 }
 
 func statusLevel(status string) string {
