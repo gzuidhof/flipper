@@ -81,6 +81,76 @@ type CheckView struct {
 	Key string
 	// TipName names the check and its server in tooltips.
 	TipName string
+	// Color tells the checks of a server apart in charts.
+	Color   string
+	Streak  Streak
+	Samples []SampleView
+}
+
+// Streak is a check's current run of passes or failures, and how close it is to changing state.
+type Streak struct {
+	// Text is short, e.g. "✓ 12" or "✕ 1/3".
+	Text  string
+	Title string
+	// Level is "ok" while passing, "warn" while about to change state and "error" while failing.
+	Level string
+}
+
+// SampleView is a past check result prepared for display.
+type SampleView struct {
+	Sample
+	// Streak describes the run this result is part of, e.g. "Failure 2 of 3 before turning unhealthy".
+	Streak string
+}
+
+// checkColors tell the checks of a server apart.
+var checkColors = []string{"#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ca8a04"} //nolint:gochecknoglobals // Constant.
+
+func buildCheckView(groupID string, s Server, i int, c Check) CheckView {
+	cv := CheckView{
+		Check:   c,
+		Latency: formatLatency(c.LastDuration),
+		Key:     checkKey(groupID, s.ID, c.ID),
+		TipName: checkLabel(c) + " · " + s.Name,
+		Color:   checkColors[i%len(checkColors)],
+		Streak:  streakFor(c),
+		Samples: make([]SampleView, 0, len(c.History)),
+	}
+	for _, sample := range c.History {
+		cv.Samples = append(cv.Samples, SampleView{Sample: sample, Streak: sampleStreak(c, sample)})
+	}
+	return cv
+}
+
+func streakFor(c Check) Streak {
+	if len(c.History) == 0 {
+		return Streak{}
+	}
+	if c.History[len(c.History)-1].OK {
+		if c.State != string(resource.StatusHealthy) && c.RiseThreshold > 1 {
+			return Streak{Text: fmt.Sprintf("✓ %d/%d", c.Rise, c.RiseThreshold), Level: "warn",
+				Title: fmt.Sprintf("%d of the %d passes in a row needed to turn healthy", c.Rise, c.RiseThreshold)}
+		}
+		return Streak{Text: fmt.Sprintf("✓ %d", c.Rise), Level: "ok", Title: fmt.Sprintf("Passed %d times in a row", c.Rise)}
+	}
+	if c.State != string(resource.StatusUnhealthy) && c.FallThreshold > 1 {
+		return Streak{Text: fmt.Sprintf("✕ %d/%d", c.Fall, c.FallThreshold), Level: "warn",
+			Title: fmt.Sprintf("%d of the %d failures in a row needed to turn unhealthy", c.Fall, c.FallThreshold)}
+	}
+	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: "error", Title: fmt.Sprintf("Failed %d times in a row", c.Fall)}
+}
+
+func sampleStreak(c Check, s Sample) string {
+	if s.OK {
+		if s.State != string(resource.StatusHealthy) && c.RiseThreshold > 1 {
+			return fmt.Sprintf("Pass %d of %d needed to turn healthy", s.Rise, c.RiseThreshold)
+		}
+		return fmt.Sprintf("Pass %d in a row", s.Rise)
+	}
+	if s.State != string(resource.StatusUnhealthy) && c.FallThreshold > 1 {
+		return fmt.Sprintf("Failure %d of %d before turning unhealthy", s.Fall, c.FallThreshold)
+	}
+	return fmt.Sprintf("Failure %d in a row", s.Fall)
 }
 
 // Latency returns the duration of the sample, formatted for display.
@@ -162,11 +232,8 @@ func buildGroupView(g Group) GroupView {
 
 	for _, s := range g.Servers {
 		sv := ServerView{Server: s, FloatingIPs: byServer[s.ID]}
-		for _, c := range s.Checks {
-			sv.Checks = append(sv.Checks, CheckView{
-				Check: c, Latency: formatLatency(c.LastDuration), Key: checkKey(g.ID, s.ID, c.ID),
-				TipName: checkLabel(c) + " · " + s.Name,
-			})
+		for i, c := range s.Checks {
+			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c))
 		}
 		gv.Servers = append(gv.Servers, sv)
 	}

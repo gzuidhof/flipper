@@ -79,8 +79,12 @@ type Check struct {
 
 	// State is "healthy", "unhealthy" or "unknown".
 	State string `json:"state"`
-	Rise  uint64 `json:"rise"`
-	Fall  uint64 `json:"fall"`
+	// Rise and Fall are the current number of passes and failures in a row.
+	Rise uint64 `json:"rise"`
+	Fall uint64 `json:"fall"`
+	// RiseThreshold and FallThreshold are the passes and failures in a row needed to change the state.
+	RiseThreshold uint64 `json:"rise_threshold"`
+	FallThreshold uint64 `json:"fall_threshold"`
 
 	LastRun      time.Time     `json:"last_run"`
 	LastDuration time.Duration `json:"last_duration"`
@@ -101,6 +105,9 @@ type Sample struct {
 	Error      string        `json:"error,omitempty"`
 	// State is the state of the check after this result, which can lag behind because of rise and fall.
 	State string `json:"state"`
+	// Rise and Fall are the number of passes and failures in a row, including this result.
+	Rise uint64 `json:"rise"`
+	Fall uint64 `json:"fall"`
 }
 
 // FloatingIP is a floating IP in a group.

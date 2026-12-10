@@ -132,6 +132,7 @@
         tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
             + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
         if (d.error) tipLine("tip-error", d.error);
+        if (d.streak) tipLine("tip-streak", d.streak);
         if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
 
         tip.hidden = false;
@@ -333,12 +334,13 @@
         <tr class="lvl-{{ template "lvl" .State }}">
             <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
+            <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
-                <span class="hist" data-tip-name="{{ .TipName }}">{{ range .History }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}"></i>{{ end }}</span>
+                <span class="hist" data-tip-name="{{ .TipName }}">{{ range .Samples }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></i>{{ end }}</span>
             </td>
         </tr>
         {{ if .LastError }}
-        <tr class="check-error"><td colspan="3"><code>{{ .LastError }}</code></td></tr>
+        <tr class="check-error"><td colspan="4"><code>{{ .LastError }}</code></td></tr>
         {{ end }}
         {{ end }}
         </tbody>
@@ -362,7 +364,7 @@
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
         <text class="g-title" x="14" y="19">{{ .Label }}</text>
-        <text class="g-sub" x="14" y="36">{{ .IP }}{{ if not .TargetID }} · unassigned{{ end }}</text>
+        <text class="g-sub" x="14" y="36">{{ .Sub.Text }}</text>
         <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
     </g>
     {{ end }}
@@ -386,7 +388,7 @@
         <text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text>
         {{ end }}
         <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
-        <text class="g-sub" x="30" y="43">{{ .Server.Location }}{{ with .Server.IPv4 }} · {{ . }}{{ end }}{{ with .Server.IPv6 }} · {{ . }}{{ end }}</text>
+        {{ range .Lines }}<text class="g-sub" x="30" y="{{ .Y }}">{{ if ne .Text .Full }}<title>{{ .Full }}</title>{{ end }}{{ .Text }}</text>{{ end }}
         {{ range .Checks }}
         <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}">
             <g>
@@ -394,8 +396,25 @@
                 <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
                 <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
             </g>
+            {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
+            <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
             {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}"></circle>{{ end }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></circle>{{ end }}
+        </g>
+        {{ end }}
+        {{ with .Chart }}
+        <g class="g-chart">
+            <text class="g-chart-label" x="{{ .X }}" y="{{ .LabelY }}">Latency</text>
+            <text class="g-chart-label" x="{{ add .X .W }}" y="{{ .LabelY }}" text-anchor="end">{{ .MaxLabel }} top · last {{ .SpanLabel }}</text>
+            <line class="g-chart-grid" x1="{{ .X }}" y1="{{ .Y }}" x2="{{ add .X .W }}" y2="{{ .Y }}"></line>
+            <line class="g-chart-axis" x1="{{ .X }}" y1="{{ add .Y .H }}" x2="{{ add .X .W }}" y2="{{ add .Y .H }}"></line>
+            {{ range .Series }}
+            <g data-tip-name="{{ .TipName }}">
+                {{ if .Points }}<polyline class="g-chart-line" points="{{ .Points }}" stroke="{{ .Color }}"></polyline>{{ end }}
+                {{ $color := .Color }}
+                {{ range .Samples }}<circle class="g-chart-pt{{ if not .OK }} g-chart-pt-bad{{ end }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="1.8" fill="{{ $color }}" data-tip data-at="{{ .At.UTC.Format "2006-01-02T15:04:05.000Z07:00" }}" data-ok="{{ .OK }}" data-latency="{{ .Latency }}" data-code="{{ .StatusCode }}" data-error="{{ .Error }}" data-state="{{ .State }}" data-streak="{{ .Streak }}"></circle>{{ end }}
+            </g>
+            {{ end }}
         </g>
         {{ end }}
     </g>

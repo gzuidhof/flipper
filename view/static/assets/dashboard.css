@@ -247,6 +247,7 @@
 .ping-bad { --c: var(--error); }
 .ping::before {
     content: "";
+    box-sizing: border-box; /* The page's reset doesn't apply to pseudo-elements, the ring would be off-center. */
     position: absolute;
     left: -7px;
     top: -7px;
@@ -328,3 +329,19 @@
 .tip-result { font-weight: 600; color: #4ade80; }
 .tip[data-ok="false"] .tip-result { color: #f87171; }
 .tip-error { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.72rem; }
+
+/* Streaks: passes or failures in a row, and the threshold to change state */
+.check-streak { width: 3.6em; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; }
+.g-streak { font-size: 10.5px; font-weight: 600; fill: var(--lvl); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.g-swatch { stroke-width: 2.5; stroke-linecap: round; }
+.tip-streak { color: #e4e4e7; }
+
+/* Latency chart in the graph's server nodes */
+.g-chart-label { font-size: 10px; fill: var(--muted); }
+.g-chart-grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.g-chart-axis { stroke: var(--line); }
+.g-chart-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; opacity: 0.85; }
+/* The transparent stroke makes the points easier to hover. */
+.g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
+.g-chart-pt-bad { fill: var(--error); }
+.g-chart-pt:hover { filter: brightness(0.75); }

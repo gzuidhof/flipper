@@ -222,9 +222,9 @@ func TestHandlers(t *testing.T) {
 
 func TestHistoryBubbles(t *testing.T) {
 	t.Parallel()
-	var history []Sample
+	var history []SampleView
 	for i := range 25 {
-		history = append(history, Sample{OK: i != 24, Error: "boom"})
+		history = append(history, SampleView{Sample: Sample{OK: i != 24, Error: "boom"}})
 	}
 
 	bubbles := historyBubblesFor(history)
@@ -235,4 +235,45 @@ func TestHistoryBubbles(t *testing.T) {
 	assert.Equal(t, "boom", last.Error)
 	assert.Equal(t, last.CX-historyBubbleStep, bubbles[len(bubbles)-2].CX)
 	assert.Empty(t, historyBubblesFor(nil))
+}
+
+func TestBuildChart(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, buildChart([]CheckView{{}}, 0))
+
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	sample := func(sec int, ok bool, d time.Duration) SampleView {
+		return SampleView{Sample: Sample{At: start.Add(time.Duration(sec) * time.Second), OK: ok, Duration: d}}
+	}
+	chart := buildChart([]CheckView{
+		{Samples: []SampleView{sample(0, true, 3*time.Millisecond), sample(30, false, time.Second)}},
+		{Samples: []SampleView{sample(60, true, 4*time.Millisecond)}},
+	}, 100)
+	require.NotNil(t, chart)
+	assert.Equal(t, "5.0 ms", chart.MaxLabel) // 4 ms rounded up; the failure's duration is ignored.
+	assert.Equal(t, "1m 0s", chart.SpanLabel)
+	require.Len(t, chart.Series, 2)
+
+	first := chart.Series[0].Samples
+	assert.InDelta(t, float64(chart.X), first[0].CX, 0.01)
+	assert.InDelta(t, float64(chart.Y), first[1].CY, 0.01)         // Failures are drawn at the top.
+	assert.Equal(t, 1, strings.Count(chart.Series[0].Points, ",")) // Only the pass is on the line.
+	assert.InDelta(t, float64(chart.X+chart.W), chart.Series[1].Samples[0].CX, 0.01)
+}
+
+func TestStreak(t *testing.T) {
+	t.Parallel()
+	failing := Check{State: "healthy", Fall: 1, FallThreshold: 3, History: []Sample{{OK: false}}}
+	assert.Equal(t, Streak{Text: "✕ 1/3", Level: "warn",
+		Title: "1 of the 3 failures in a row needed to turn unhealthy"}, streakFor(failing))
+
+	down := Check{State: "unhealthy", Fall: 7, FallThreshold: 3, History: []Sample{{OK: false}}}
+	assert.Equal(t, "✕ 7", streakFor(down).Text)
+
+	recovering := Check{State: "unhealthy", Rise: 1, RiseThreshold: 2, History: []Sample{{OK: true}}}
+	assert.Equal(t, "✓ 1/2", streakFor(recovering).Text)
+
+	assert.Equal(t, "Failure 2 of 3 before turning unhealthy",
+		sampleStreak(failing, Sample{OK: false, Fall: 2, State: "healthy"}))
+	assert.Equal(t, "Pass 5 in a row", sampleStreak(failing, Sample{OK: true, Rise: 5, State: "healthy"}))
 }

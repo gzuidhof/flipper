@@ -13,22 +13,27 @@ const (
 	graphPadding = 12
 	nodeGap      = 14
 
-	fipWidth  = 240
+	fipWidth  = 220
 	fipHeight = 46
 
-	serverWidth      = 330
-	serverHeadHeight = 52
-	checkRowHeight   = 19
-	serverPadBottom  = 10
+	serverWidth     = 380
+	serverTextLine  = 16
+	checkRowHeight  = 19
+	serverPadBottom = 10
 
-	// Each check row ends in its most recent results, newest on the right.
+	// A check row is: status dot, label, streak, color swatch, and its most recent results, newest on the right.
+	checkStreakX        = 162
+	checkSwatchX        = 214
 	historyBubbles      = 20
 	historyBubbleRadius = 2.5
 	historyBubbleStep   = 7
 
-	fipNameMax    = 24
-	serverNameMax = 28
-	checkLabelMax = 20
+	// Text is shortened to fit the nodes, the full text is in a tooltip.
+	fipNameMax    = 22
+	fipSubMax     = 30
+	serverNameMax = 30
+	serverLineMax = 52
+	checkLabelMax = 18
 )
 
 // Graph is a group drawn as floating IPs (left) pointing at servers (right).
@@ -53,6 +58,7 @@ type GraphFloatingIP struct {
 	GraphBox
 	FloatingIPView
 	Label string
+	Sub   GraphText
 	// Accent is the path of the colored strip on the left of the node.
 	Accent string
 	// Level is the style level of the floating IP, following the health of the server it points at.
@@ -67,23 +73,35 @@ type GraphServer struct {
 	Level  string
 	// Accent is the path of the colored strip on the top of the node.
 	Accent string
+	// Lines are the lines of text under the name: the location and the IPs.
+	Lines  []GraphText
 	Checks []GraphCheck
+	// Chart is the latency chart of the checks, nil if there are no results yet.
+	Chart *Chart
+}
+
+// GraphText is a line of text in a node, shortened to fit. Full is the whole text.
+type GraphText struct {
+	Y    int
+	Text string
+	Full string
 }
 
 // GraphCheck is a check drawn inside a server node, relative to the node.
 type GraphCheck struct {
+	CheckView
 	CX, CY  int
-	Key     string
+	StreakX int
+	SwatchX int
 	Label   string
 	Title   string
-	TipName string
 	Level   string
 	History []GraphSample
 }
 
 // GraphSample is a past check result, drawn as a bubble.
 type GraphSample struct {
-	Sample
+	SampleView
 	CX int
 	R  float64
 }
@@ -112,6 +130,22 @@ func buildGraph(gv GroupView) Graph {
 			Label:  truncate(s.Name, serverNameMax),
 			Level:  statusLevel(s.Status),
 		}
+
+		// The name is on the first line, then the location and IPs. IPv6 gets a line of its own, it's long.
+		first := s.Location
+		if s.IPv4 != "" {
+			first += " · " + s.IPv4
+		}
+		lines := []string{first}
+		if s.IPv6 != "" {
+			lines = append(lines, s.IPv6)
+		}
+		y0 := 27
+		for i, l := range lines {
+			node.Lines = append(node.Lines, GraphText{Y: y0 + (i+1)*serverTextLine, Text: truncate(l, serverLineMax), Full: l})
+		}
+		headHeight := y0 + len(lines)*serverTextLine + 9
+
 		for j, c := range s.Checks {
 			label := c.DisplayName
 			if c.IPVersion != "" {
@@ -124,17 +158,23 @@ func buildGraph(gv GroupView) Graph {
 				title += " · " + l
 			}
 			node.Checks = append(node.Checks, GraphCheck{
-				CX:      20,
-				CY:      serverHeadHeight + j*checkRowHeight + 4,
-				Key:     checkKey(gv.ID, s.ID, c.ID),
-				Label:   truncate(label, checkLabelMax),
-				Title:   title,
-				TipName: c.TipName,
-				Level:   statusLevel(c.State),
-				History: historyBubblesFor(c.History),
+				CheckView: c,
+				CX:        20,
+				CY:        headHeight + j*checkRowHeight + 4,
+				StreakX:   checkStreakX,
+				SwatchX:   checkSwatchX,
+				Label:     truncate(label, checkLabelMax),
+				Title:     title,
+				Level:     statusLevel(c.State),
+				History:   historyBubblesFor(c.Samples),
 			})
 		}
-		height := serverHeadHeight + len(s.Checks)*checkRowHeight + serverPadBottom
+		height := headHeight + len(s.Checks)*checkRowHeight
+		if chart := buildChart(s.Checks, height+6); chart != nil {
+			node.Chart = chart
+			height = chart.Y + chart.H + 6
+		}
+		height += serverPadBottom
 		node.GraphBox = GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: height}
 		node.Accent = accentTop(serverWidth)
 		g.Servers = append(g.Servers, node)
@@ -177,6 +217,7 @@ func buildGraph(gv GroupView) Graph {
 			GraphBox:       GraphBox{X: graphPadding, Y: y, W: fipWidth, H: fipHeight},
 			FloatingIPView: f.FloatingIPView,
 			Label:          truncate(f.Name, fipNameMax),
+			Sub:            fipSub(f.FloatingIPView),
 			Accent:         accentLeft(fipHeight),
 			Level:          level,
 		})
@@ -261,16 +302,24 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 	return out
 }
 
+func fipSub(f FloatingIPView) GraphText {
+	text := f.IP
+	if f.TargetID == "" {
+		text += " · unassigned"
+	}
+	return GraphText{Text: truncate(text, fipSubMax), Full: text}
+}
+
 // historyBubblesFor lays out the most recent samples right-aligned in a check row.
-func historyBubblesFor(history []Sample) []GraphSample {
+func historyBubblesFor(history []SampleView) []GraphSample {
 	history = history[max(0, len(history)-historyBubbles):]
 	bubbles := make([]GraphSample, 0, len(history))
 	last := serverWidth - 14
 	for i, s := range history {
 		bubbles = append(bubbles, GraphSample{
-			Sample: s,
-			CX:     last - (len(history)-1-i)*historyBubbleStep,
-			R:      historyBubbleRadius,
+			SampleView: s,
+			CX:         last - (len(history)-1-i)*historyBubbleStep,
+			R:          historyBubbleRadius,
 		})
 	}
 	return bubbles

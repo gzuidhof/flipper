@@ -201,7 +201,7 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 			if id == last.ID {
 				c.History = append(c.History, Sample{
 					At: u.Timestamp, OK: u.ResultType.Healthy(), Duration: u.Duration,
-					StatusCode: c.StatusCode, Error: c.LastError, State: c.State,
+					StatusCode: c.StatusCode, Error: c.LastError, State: c.State, Rise: u.Rise, Fall: u.Fall,
 				})
 				if over := len(c.History) - historySize; over > 0 {
 					c.History = slices.Delete(c.History, 0, over)
@@ -310,6 +310,7 @@ func findOrAddCheck(g *Group, srv *Server, id string) *Check {
 	c := Check{ID: id, ConfigID: configID, DisplayName: configID, IPVersion: ipVersion}
 	if cfg := g.checkConfig(configID); cfg != nil {
 		c.DisplayName = cfg.DisplayName
+		c.RiseThreshold, c.FallThreshold = cfg.Rise, cfg.Fall
 	}
 	srv.Checks = append(srv.Checks, c)
 	slices.SortFunc(srv.Checks, func(a, b Check) int { return cmp.Compare(a.ID, b.ID) })
