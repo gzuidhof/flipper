@@ -95,12 +95,18 @@
     // Expanded plan diagrams, by plan key. Live updates render them closed, so they are opened again after each.
     const openPlans = new Set();
     const applyPlanToggles = () => {
+        const shown = new Set();
         for (const plan of dash.querySelectorAll(".plan[data-key]")) {
+            shown.add(plan.dataset.key);
             const open = openPlans.has(plan.dataset.key);
             plan.toggleAttribute("data-open", open);
             const diagram = plan.querySelector(".plan-diagram");
             if (diagram) diagram.hidden = !open;
             plan.querySelector("[data-toggle-plan]")?.setAttribute("aria-expanded", String(open));
+        }
+        // Forget plans that are no longer shown, so the set doesn't grow.
+        for (const key of openPlans) {
+            if (!shown.has(key)) openPlans.delete(key);
         }
     };
     document.addEventListener("click", (e) => {
