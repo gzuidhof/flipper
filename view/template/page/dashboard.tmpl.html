@@ -176,7 +176,7 @@
     <div class="group-head">
         <div class="group-title">
             <h2>{{ .DisplayName }}</h2>
-            <span class="mono muted">{{ .ID }}</span>{{ template "copy" .ID }}
+            <span class="mono muted">{{ .ID }}</span>
             <span class="tag">{{ .Provider }}</span>
             {{ if .ReadOnly }}<span class="tag tag-strong">read-only</span>{{ end }}
         </div>
@@ -270,7 +270,7 @@
         <tbody>
         {{ range .Checks }}
         <tr class="lvl-{{ .Level }}" data-key="check-{{ .Key }}">
-            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
+            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ if eq . "ipv4" }}v4{{ else if eq . "ipv6" }}v6{{ else }}{{ . }}{{ end }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
@@ -291,13 +291,17 @@
     <button type="button" class="mini-chart" data-open-server data-group="{{ $.GroupID }}" data-server="{{ $.ID }}"
         aria-label="Show details and latency of {{ $.Name }}">
         <span class="mini-chart-head"><span>Latency · {{ .MaxLabel }} top · last {{ .SpanLabel }}</span><span class="mini-chart-more">Details →</span></span>
-        <svg class="mini-svg" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
-            <line class="mini-axis" x1="0" y1="{{ add .Y .H }}" x2="300" y2="{{ add .Y .H }}"></line>
-            {{ range .Series }}
-            {{ if .Area }}<path class="mini-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
-            {{ if .Line }}<path class="mini-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
-            {{ range .Samples }}{{ if not .OK }}<line class="mini-fail" x1="{{ printf "%.1f" .CX }}" y1="0" x2="{{ printf "%.1f" .CX }}" y2="7"></line>{{ end }}{{ end }}
-            {{ end }}
+        <svg class="mini-svg" aria-hidden="true">
+            {{/* The lines are stretched to the width of the card. */}}
+            <svg viewBox="0 0 300 34" preserveAspectRatio="none" width="100%" height="100%">
+                <line class="mini-axis" x1="0" y1="{{ add .Y .H }}" x2="300" y2="{{ add .Y .H }}"></line>
+                {{ range .Series }}
+                {{ if .Area }}<path class="mini-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="mini-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+                {{ end }}
+            </svg>
+            {{/* Failures are diamonds, placed by percentage so the stretching doesn't distort them. */}}
+            {{ range .Series }}{{ range .Samples }}{{ if not .OK }}<svg class="mini-fail" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
         </svg>
     </button>
     </div>
@@ -369,7 +373,7 @@
                 {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
                 {{ $color := .Color }}
-                {{ range .Samples }}<circle class="g-chart-pt{{ if not .OK }} g-chart-pt-bad{{ end }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="1.8" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ end }}
+                {{ range .Samples }}{{ if .OK }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="1.8" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ else }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .CY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "tip" . }}></path>{{ end }}{{ end }}
             </g>
             {{ end }}
         </g>
@@ -437,7 +441,7 @@
             {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
             {{ $color := .Color }}
-            {{ range .Samples }}<circle class="g-chart-pt{{ if not .OK }} g-chart-pt-bad{{ end }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="3" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ end }}
+            {{ range .Samples }}{{ if .OK }}<circle class="g-chart-pt" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .CY }}" r="3" fill="{{ $color }}" {{ template "tip" . }}></circle>{{ else }}<path class="g-chart-fail" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .CY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "tip" . }}></path>{{ end }}{{ end }}
         </g>
         {{ end }}
     </svg>

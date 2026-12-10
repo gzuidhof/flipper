@@ -249,7 +249,8 @@
 /* The mini chart is stretched to its card, so strokes must not scale with it. */
 .mini-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .mini-axis { stroke: var(--line); vector-effect: non-scaling-stroke; }
-.mini-fail { stroke: var(--error); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.mini-fail { overflow: visible; }
+.mini-fail path { fill: var(--error); stroke: #fff; stroke-width: 1; }
 
 /* ---- Graph view ---- */
 
@@ -305,8 +306,10 @@
 .g-chart-area, .mini-area { stroke: none; opacity: 0.07; }
 /* The transparent stroke makes the points easier to hover. */
 .g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
-.g-chart-pt-bad { fill: var(--error); }
 .g-chart-pt:hover { filter: brightness(0.75); }
+/* Failed results are small red diamonds along the top. */
+.g-chart-fail { fill: var(--error); stroke: #fff; stroke-width: 1; paint-order: stroke; }
+.g-chart-fail:hover { filter: brightness(0.8); }
 
 .large-chart { display: block; width: 100%; height: auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
@@ -381,7 +384,7 @@
 
 .plan-diagram { margin-top: 0.6em; padding: 0.5em 0.6em 0.3em; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
 /* Drawn at its natural size, so its text matches the page; it only shrinks on narrow screens. */
-.plan-svg { display: block; width: 100%; max-width: 560px; height: auto; }
+.plan-svg { display: block; width: 100%; max-width: 700px; height: auto; }
 .d-box rect { fill: #fff; stroke: var(--line); }
 .d-server.lvl-error rect { stroke: color-mix(in srgb, var(--error) 45%, transparent); }
 .d-title { fill: #18181b; font-size: 12px; font-weight: 600; }

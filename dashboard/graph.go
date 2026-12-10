@@ -14,7 +14,7 @@ const (
 	graphPadding = 12
 	nodeGap      = 14
 
-	fipWidth  = 220
+	fipWidth  = 280
 	fipHeight = 46
 
 	serverWidth     = 380
@@ -30,8 +30,8 @@ const (
 	historyBubbleStep   = 7
 
 	// Text is shortened to fit the nodes, the full text is in a tooltip.
-	fipNameMax    = 22
-	fipSubMax     = 30
+	fipNameMax    = 32
+	fipSubMax     = 39 // Fits a full IPv6 address.
 	serverNameMax = 30
 	serverLineMax = 52
 	checkLabelMax = 18

@@ -9,13 +9,13 @@ import (
 
 // Plan diagram layout, in SVG user units. The SVG is drawn at its natural size, up to the width of the plan card.
 const (
-	diagramWidth   = 560
+	diagramWidth   = 700
 	diagramPadding = 8
-	diagramBoxW    = 200
+	diagramBoxW    = 270
 	diagramBoxH    = 38
 	diagramGap     = 10
-	diagramNameMax = 24
-	diagramSubMax  = 28
+	diagramNameMax = 32
+	diagramSubMax  = 39 // Fits a full IPv6 address.
 )
 
 // PlanDiagram draws a plan within its group: all floating IPs (left) and servers (right). Floating IPs the plan
