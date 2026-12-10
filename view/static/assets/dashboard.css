@@ -201,3 +201,105 @@
     .event { grid-template-columns: auto 1fr; }
     .ev-dot { display: none; }
 }
+
+/* View mode switcher */
+.dash-bar-right { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0.5em 1em; }
+.mode { display: inline-flex; border: 1px solid #000; border-radius: 5px; overflow: hidden; }
+.mode button {
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 0.2em 0.75em;
+    border: none;
+    background: #fff;
+    color: #000;
+    cursor: pointer;
+}
+.mode button + button { border-left: 1px solid #000; }
+.mode button[aria-pressed="true"] { background: #000; color: #fff; }
+.mode button:focus-visible { outline: 2px solid var(--ok); outline-offset: -2px; }
+
+.dash[data-mode="list"] .view-graph,
+.dash[data-mode="graph"] .view-list { display: none; }
+
+/* Graph */
+.view-graph { margin-top: 1em; }
+.graph-scroll { overflow-x: auto; }
+.graph { display: block; width: 100%; min-width: 620px; height: auto; font-family: inherit; }
+.g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
+.g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
+.g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
+.g-node.lvl-error .g-box { stroke: var(--error); }
+.g-accent, .g-dot, .g-port { fill: var(--lvl); }
+.g-unassigned .g-box, .g-outside .g-box { stroke-dasharray: 4 3; fill: #fafafa; }
+.g-moving .g-box { stroke: var(--warn); fill: var(--warn-bg); }
+.g-title { font-size: 13px; font-weight: 600; fill: #18181b; }
+.g-sub { font-size: 11px; fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.g-status { font-size: 11px; font-weight: 600; fill: var(--lvl); }
+.g-check-label { font-size: 11px; fill: #3f3f46; }
+.g-check.lvl-error .g-check-label { fill: var(--error); }
+.graph a:hover .g-title { text-decoration: underline; }
+
+.graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
+.legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
+.legend-line.legend-pending { border-top: 2px dashed var(--warn); margin-left: 1em; }
+
+/* Live check pings, drawn in an overlay in page coordinates */
+#pings { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+.ping { position: absolute; width: 0; height: 0; --c: var(--ok); }
+.ping-bad { --c: var(--error); }
+.ping::before {
+    content: "";
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--c);
+    animation: ping-ring 900ms ease-out forwards;
+}
+.ping span {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    color: var(--c);
+    font: 600 10px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: nowrap;
+    animation: ping-label 1500ms ease-out forwards;
+}
+@keyframes ping-ring {
+    from { transform: scale(0.5); opacity: 1; }
+    to { transform: scale(2.4); opacity: 0; }
+}
+@keyframes ping-label {
+    0% { transform: translateY(3px); opacity: 0; }
+    15% { transform: translateY(0); opacity: 1; }
+    70% { opacity: 1; }
+    100% { transform: translateY(-6px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ping::before { animation: ping-fade 900ms ease-out forwards; }
+    .ping span { animation: ping-fade 1500ms ease-out forwards; }
+    @keyframes ping-fade { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Activity log: the latest 10 events, expandable */
+.dash[data-activity="collapsed"] .events > li:nth-child(n+11) { display: none; }
+.dash[data-activity="all"] .when-collapsed,
+.dash[data-activity="collapsed"] .when-expanded { display: none; }
+.link-button {
+    margin-top: 0.6em;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 0.8rem;
+    color: #000;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}

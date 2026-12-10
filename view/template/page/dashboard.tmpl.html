@@ -8,19 +8,50 @@
 {{ end }}
 
 {{ define "content" }}
-<div class="dash">
+<div class="dash" data-mode="list" data-activity="collapsed">
     <div class="dash-bar">
         <span id="live" class="live" data-state="connecting">
             <span class="live-dot"></span><span class="live-text">Connecting…</span>
         </span>
-        <span class="muted">Flipper <span class="mono">{{ .Version }}</span> · <a href="/v1/state">JSON</a></span>
+        <div class="dash-bar-right">
+            <div class="mode" role="group" aria-label="View">
+                <button type="button" data-set-mode="list" aria-pressed="true">List</button>
+                <button type="button" data-set-mode="graph" aria-pressed="false">Graph</button>
+            </div>
+            <span class="muted">Flipper <span class="mono">{{ .Version }}</span> · <a href="/v1/state">JSON</a></span>
+        </div>
     </div>
     <div id="dashboard">{{ template "dashboard" . }}</div>
+    <div id="pings" aria-hidden="true"></div>
 </div>
 <script>
 (() => {
+    const dash = document.querySelector(".dash");
     const live = document.getElementById("live");
     const target = document.getElementById("dashboard");
+    const pings = document.getElementById("pings");
+    const storage = {
+        get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+        set(key, value) { try { localStorage.setItem(key, value); } catch { /* Not available. */ } },
+    };
+
+    // View mode and the expanded activity log live outside #dashboard, so they survive live updates.
+    const setMode = (mode) => {
+        dash.dataset.mode = mode;
+        for (const b of dash.querySelectorAll("[data-set-mode]")) {
+            b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
+        }
+        storage.set("flipper.mode", mode);
+    };
+    setMode(storage.get("flipper.mode") === "graph" ? "graph" : "list");
+    dash.addEventListener("click", (e) => {
+        const mode = e.target.closest("[data-set-mode]");
+        if (mode) setMode(mode.dataset.setMode);
+        if (e.target.closest("[data-toggle-activity]")) {
+            dash.dataset.activity = dash.dataset.activity === "all" ? "collapsed" : "all";
+        }
+    });
+
     const setLive = (state, text) => {
         live.dataset.state = state;
         live.querySelector(".live-text").textContent = text;
@@ -55,6 +86,24 @@
     refresh();
     setInterval(tick, 1000);
 
+    // A check result pings the check's dot. Pings are drawn in an overlay outside #dashboard, so a live update
+    // replacing the dashboard doesn't cut them short.
+    const ping = (check) => {
+        for (const el of target.querySelectorAll('[data-check="' + CSS.escape(check.key) + '"]')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width) continue; // In the hidden view.
+            const p = document.createElement("div");
+            p.className = "ping " + (check.ok ? "ping-ok" : "ping-bad");
+            p.style.left = r.left + r.width / 2 + window.scrollX + "px";
+            p.style.top = r.top + r.height / 2 + window.scrollY + "px";
+            const label = document.createElement("span");
+            label.textContent = check.ok ? check.latency : "failed";
+            p.append(label);
+            pings.append(p);
+            setTimeout(() => p.remove(), 1600);
+        }
+    };
+
     if (!("EventSource" in window)) {
         setLive("off", "Live updates unavailable");
         return;
@@ -66,6 +115,10 @@
         target.innerHTML = e.data;
         refresh();
         setLive("on", "Live");
+    });
+    es.addEventListener("check", (e) => {
+        if (document.hidden) return;
+        try { ping(JSON.parse(e.data)); } catch { /* Ignore malformed events. */ }
     });
 })();
 </script>
@@ -113,6 +166,12 @@
         </li>
         {{ end }}
     </ol>
+    {{ if gt (len .Events) 10 }}
+    <button type="button" class="link-button" data-toggle-activity>
+        <span class="when-collapsed">Show {{ sub (len .Events) 10 }} more</span>
+        <span class="when-expanded">Show less</span>
+    </button>
+    {{ end }}
     {{ else }}
     <p class="muted">Nothing happened yet.</p>
     {{ end }}
@@ -163,10 +222,11 @@
     {{ if not .HasResources }}
     <p class="muted">Waiting for the first poll of the provider…</p>
     {{ else }}
+    <div class="view-graph">{{ template "graph" .Graph }}</div>
+    <div class="view-list">
     <div class="servers">
         {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
     </div>
-    {{ end }}
 
     {{ if .Unassigned }}
     <div class="loose">
@@ -179,6 +239,8 @@
         <h3>Floating IPs pointed at servers outside this group</h3>
         <p class="muted small-text">Flipper leaves these alone.</p>
         <div class="chips">{{ range .Outside }}{{ template "fip" . }}{{ end }}</div>
+    </div>
+    {{ end }}
     </div>
     {{ end }}
 </section>
@@ -214,7 +276,7 @@
         <tbody>
         {{ range .Checks }}
         <tr class="lvl-{{ template "lvl" .State }}">
-            <td class="check-name"><span class="dot"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
+            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}</td>
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-hist">
                 <span class="hist">{{ range .History }}<i class="{{ if .OK }}ok{{ else }}bad{{ end }}" title="{{ .At.UTC.Format "15:04:05" }} UTC · {{ if .OK }}{{ .Latency }}{{ else }}{{ .Error }}{{ end }}"></i>{{ end }}</span>
@@ -230,4 +292,62 @@
     <p class="muted small-text">Waiting for health checks…</p>
     {{ end }}
 </article>
+{{ end }}
+
+
+{{ define "graph" }}
+{{ if or .FloatingIPs .Servers }}
+<div class="graph-scroll">
+<svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
+    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}" d="{{ .Path }}"></path>{{ end }}</g>
+
+    {{ range .FloatingIPs }}
+    <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})">
+        <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <rect class="g-accent" width="4" height="{{ .H }}" rx="2"></rect>
+        <text class="g-title" x="14" y="19">{{ .Label }}</text>
+        <text class="g-sub" x="14" y="36">{{ .IP }}{{ if not .TargetID }} · unassigned{{ end }}</text>
+        <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
+    </g>
+    {{ end }}
+
+    {{ with .Outside }}
+    <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})">
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <text class="g-title" x="14" y="19">Outside this group</text>
+        <text class="g-sub" x="14" y="36">Flipper leaves these floating IPs alone</text>
+    </g>
+    {{ end }}
+
+    {{ range .Servers }}
+    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})">
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <rect class="g-accent" width="{{ .W }}" height="4" rx="2"></rect>
+        <circle class="g-dot" cx="18" cy="23" r="5"></circle>
+        {{ if .Server.URL }}
+        <a href="{{ .Server.URL }}"><text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
+        {{ else }}
+        <text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text>
+        {{ end }}
+        <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
+        <text class="g-sub" x="30" y="43">{{ .Server.Location }}{{ with .Server.IPv4 }} · {{ . }}{{ end }}{{ with .Server.IPv6 }} · {{ . }}{{ end }}</text>
+        {{ range .Checks }}
+        <g class="g-check lvl-{{ .Level }}">
+            <title>{{ .Title }}</title>
+            <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
+            <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
+        </g>
+        {{ end }}
+    </g>
+    {{ end }}
+</svg>
+</div>
+<p class="graph-legend muted">
+    <span class="legend-line"></span> points at
+    <span class="legend-line legend-pending"></span> about to move
+</p>
+{{ else }}
+<p class="muted">Nothing to draw yet.</p>
+{{ end }}
 {{ end }}

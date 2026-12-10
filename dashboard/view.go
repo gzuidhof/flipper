@@ -56,6 +56,7 @@ type GroupView struct {
 	Unassigned []FloatingIPView
 	// Outside are floating IPs that point at servers that are not part of the group.
 	Outside []FloatingIPView
+	Graph   Graph
 }
 
 // ServerView is a server prepared for display, with the floating IPs that point at it.
@@ -76,6 +77,8 @@ type FloatingIPView struct {
 type CheckView struct {
 	Check
 	Latency string
+	// Key identifies the check in live check events.
+	Key string
 }
 
 // Latency returns the duration of the sample, formatted for display.
@@ -158,10 +161,13 @@ func buildGroupView(g Group) GroupView {
 	for _, s := range g.Servers {
 		sv := ServerView{Server: s, FloatingIPs: byServer[s.ID]}
 		for _, c := range s.Checks {
-			sv.Checks = append(sv.Checks, CheckView{Check: c, Latency: formatLatency(c.LastDuration)})
+			sv.Checks = append(sv.Checks, CheckView{
+				Check: c, Latency: formatLatency(c.LastDuration), Key: checkKey(g.ID, s.ID, c.ID),
+			})
 		}
 		gv.Servers = append(gv.Servers, sv)
 	}
+	gv.Graph = buildGraph(gv)
 	return gv
 }
 

@@ -27,7 +27,7 @@ type Recorder struct {
 
 	store    Store
 	logger   *slog.Logger
-	onChange func()
+	listener Listener
 	now      func() time.Time
 
 	// groups are the working copies of the group snapshots, written through to the store on every change.
@@ -36,15 +36,15 @@ type Recorder struct {
 
 var _ monitor.Hooks = (*Recorder)(nil)
 
-// NewRecorder creates a recorder that writes to the given store. onChange is called after every change.
-func NewRecorder(store Store, logger *slog.Logger, onChange func()) *Recorder {
-	if onChange == nil {
-		onChange = func() {}
+// NewRecorder creates a recorder that writes to the given store and tells the listener (if not nil) about changes.
+func NewRecorder(store Store, logger *slog.Logger, listener Listener) *Recorder {
+	if listener == nil {
+		listener = noopListener{}
 	}
 	return &Recorder{
 		store:    store,
 		logger:   logger,
-		onChange: onChange,
+		listener: listener,
 		now:      time.Now,
 		groups:   make(map[string]*Group),
 	}
@@ -79,8 +79,13 @@ func (r *Recorder) save(g *Group, events []Event) {
 			r.logger.Error("Dashboard failed to save event.", slog.String("group_id", g.ID), slog.String("error", err.Error()))
 		}
 	}
-	r.onChange()
+	r.listener.Changed()
 }
+
+type noopListener struct{}
+
+func (noopListener) Changed()           {}
+func (noopListener) Checked(CheckEvent) {}
 
 // GroupStarted registers the group.
 func (r *Recorder) GroupStarted(cfg cfgmodel.GroupConfig) {
@@ -198,6 +203,10 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 				if over := len(c.History) - historySize; over > 0 {
 					c.History = slices.Delete(c.History, 0, over)
 				}
+				r.listener.Checked(CheckEvent{
+					Key: checkKey(g.ID, srv.ID, id), At: u.Timestamp, OK: u.ResultType.Healthy(),
+					Duration: u.Duration, Latency: formatLatency(u.Duration), Error: c.LastError,
+				})
 			}
 		}
 

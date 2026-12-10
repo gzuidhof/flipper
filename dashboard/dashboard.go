@@ -22,8 +22,8 @@ import (
 const (
 	// eventLimit is the number of events shown on the page.
 	eventLimit = 100
-	// minPushInterval limits how often a render is pushed to a page, changes in between are coalesced.
-	minPushInterval = time.Second
+	// minRenderInterval limits how often a render is pushed to a page, changes in between are coalesced.
+	minRenderInterval = time.Second
 	// keepaliveInterval is how often a comment is sent on idle streams so proxies don't close them.
 	keepaliveInterval = 15 * time.Second
 )
@@ -42,7 +42,7 @@ func New(store Store, logger *slog.Logger) *Dashboard {
 	return &Dashboard{
 		store:    store,
 		hub:      h,
-		recorder: NewRecorder(store, logger, h.notify),
+		recorder: NewRecorder(store, logger, h),
 		logger:   logger,
 	}
 }
@@ -102,7 +102,8 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	return buildPage(buildinfo.Version(), groups, events), nil
 }
 
-// stream sends the rendered dashboard as server-sent events, once on connect and again after every change.
+// stream sends server-sent events: an "update" with the rendered dashboard on connect and after changes, and a
+// "check" for every health check result.
 func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template.PageTemplate[PageData]) {
 	ctx := r.Context()
 	rc := http.NewResponseController(w)
@@ -115,22 +116,13 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	changes, unsubscribe := d.hub.subscribe()
+	sub, unsubscribe := d.hub.subscribe()
 	defer unsubscribe()
 
-	buf := &bytes.Buffer{}
-	send := func() error {
-		buf.Reset()
-		data, err := d.pageData(ctx)
-		if err != nil {
-			return err
-		}
-		if err := page.ExecuteBlock(buf, "dashboard", data); err != nil {
-			return fmt.Errorf("failed to render dashboard: %w", err)
-		}
+	writeEvent := func(event, data string) error {
 		var msg strings.Builder
-		msg.WriteString("event: update\n")
-		for line := range strings.SplitSeq(buf.String(), "\n") {
+		msg.WriteString("event: " + event + "\n")
+		for line := range strings.SplitSeq(data, "\n") {
 			msg.WriteString("data: " + line + "\n")
 		}
 		msg.WriteString("\n")
@@ -140,47 +132,60 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 		return rc.Flush() //nolint:wrapcheck // Only logged.
 	}
 
+	buf := &bytes.Buffer{}
+	render := func() error {
+		buf.Reset()
+		data, err := d.pageData(ctx)
+		if err != nil {
+			return err
+		}
+		if err := page.ExecuteBlock(buf, "dashboard", data); err != nil {
+			return fmt.Errorf("failed to render dashboard: %w", err)
+		}
+		return writeEvent("update", buf.String())
+	}
+
 	if _, err := w.Write([]byte("retry: 3000\n\n")); err != nil {
 		return
 	}
-	if err := send(); err != nil {
+	if err := render(); err != nil {
 		d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
 		return
 	}
-	lastSent := time.Now()
+	lastRender := time.Now()
 
 	keepalive := time.NewTicker(keepaliveInterval)
 	defer keepalive.Stop()
 
+	// renderDue fires when a pending render may be sent, nil if no render is pending.
+	var renderDue <-chan time.Time
+
 	for {
+		var err error
 		select {
 		case <-ctx.Done():
 			return
 		case <-keepalive.C:
-			if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
-				return
+			if _, err = w.Write([]byte(": keepalive\n\n")); err == nil {
+				err = rc.Flush()
 			}
-			if err := rc.Flush(); err != nil {
-				return
+		case e := <-sub.checks:
+			// Check results are sent right away, so the page can show them as they happen.
+			data, _ := json.Marshal(e) //nolint:errchkjson // Plain struct, can't fail.
+			err = writeEvent("check", string(data))
+		case <-sub.changes:
+			// Renders are throttled; changes until the render is due are included in it.
+			if renderDue == nil {
+				renderDue = time.After(max(0, minRenderInterval-time.Since(lastRender)))
 			}
-		case <-changes:
-			if wait := minPushInterval - time.Since(lastSent); wait > 0 {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(wait):
-				}
-			}
-			// Changes during the wait are included in this render.
-			select {
-			case <-changes:
-			default:
-			}
-			if err := send(); err != nil {
-				d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
-				return
-			}
-			lastSent = time.Now()
+		case <-renderDue:
+			renderDue = nil
+			err = render()
+			lastRender = time.Now()
+		}
+		if err != nil {
+			d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
+			return
 		}
 	}
 }

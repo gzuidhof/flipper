@@ -85,12 +85,20 @@ func messages(t *testing.T, s Store) []string {
 	return msgs
 }
 
+type testListener struct {
+	changes int
+	checks  []CheckEvent
+}
+
+func (l *testListener) Changed()             { l.changes++ }
+func (l *testListener) Checked(e CheckEvent) { l.checks = append(l.checks, e) }
+
 func TestRecorder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := NewMemoryStore(0)
-	changes := 0
-	r := NewRecorder(store, slog.Default(), func() { changes++ })
+	listener := &testListener{}
+	r := NewRecorder(store, slog.Default(), listener)
 
 	// Hooks for unknown groups are ignored.
 	r.StateUpdated("g", testState("2"))
@@ -139,7 +147,7 @@ func TestRecorder(t *testing.T) {
 		"Polling the provider failed.",
 		"Polling the provider works again.",
 	}, messages(t, store))
-	assert.Positive(t, changes)
+	assert.Positive(t, listener.changes)
 }
 
 func TestHandlers(t *testing.T) {
@@ -169,6 +177,7 @@ func TestHandlers(t *testing.T) {
 	assert.Contains(t, page, "server-2")
 	assert.Contains(t, page, "1 of 2 servers unhealthy")
 	assert.Contains(t, page, "read-only")
+	assert.Contains(t, page, `<svg class="graph"`)
 
 	assert.Contains(t, get("/v1/state"), `"display_name": "My Group"`)
 
@@ -204,4 +213,9 @@ func TestHandlers(t *testing.T) {
 
 	d.recorder.StateUpdated("g", testState("1"))
 	assert.Contains(t, readEvent(), "now points at server-1")
+
+	// Check results are streamed as they happen.
+	d.hub.Checked(CheckEvent{Key: checkKey("g", "1", "health__ipv4"), OK: true, Latency: "1.2 ms"})
+	assert.JSONEq(t, `{"key":"g/1/health__ipv4","at":"0001-01-01T00:00:00Z","ok":true,"duration":0,"latency":"1.2 ms"}`,
+		readEvent())
 }

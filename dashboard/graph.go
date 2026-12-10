@@ -1,0 +1,274 @@
+package dashboard
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+// Graph layout, in SVG user units. The SVG scales to the width of the page.
+const (
+	graphWidth   = 820
+	graphPadding = 12
+	nodeGap      = 14
+
+	fipWidth  = 240
+	fipHeight = 46
+
+	serverWidth      = 330
+	serverHeadHeight = 52
+	checkRowHeight   = 20
+	checksPerRow     = 2
+	serverPadBottom  = 10
+
+	fipNameMax    = 24
+	serverNameMax = 28
+	checkLabelMax = 16
+)
+
+// Graph is a group drawn as floating IPs (left) pointing at servers (right).
+type Graph struct {
+	Width, Height int
+	FloatingIPs   []GraphFloatingIP
+	Servers       []GraphServer
+	// Outside is a placeholder node for servers outside the group that floating IPs point at, nil if there are none.
+	Outside *GraphBox
+	Edges   []GraphEdge
+}
+
+// GraphBox is a rectangle in the graph.
+type GraphBox struct {
+	X, Y, W, H int
+}
+
+func (b GraphBox) midY() int { return b.Y + b.H/2 }
+
+// GraphFloatingIP is a floating IP node.
+type GraphFloatingIP struct {
+	GraphBox
+	FloatingIPView
+	Label string
+	// Level is the style level of the floating IP, following the health of the server it points at.
+	Level string
+}
+
+// GraphServer is a server node, with its checks drawn inside.
+type GraphServer struct {
+	GraphBox
+	Server ServerView
+	Label  string
+	Level  string
+	Checks []GraphCheck
+}
+
+// GraphCheck is a check drawn inside a server node, relative to the node.
+type GraphCheck struct {
+	CX, CY int
+	Key    string
+	Label  string
+	Title  string
+	Level  string
+}
+
+// GraphEdge is a line from a floating IP to a server.
+type GraphEdge struct {
+	Path  string
+	Level string
+	// Pending is true for a reassignment that is about to happen (or would, for read-only groups).
+	Pending bool
+}
+
+func buildGraph(gv GroupView) Graph {
+	g := Graph{Width: graphWidth}
+
+	serverIndex := map[string]int{}
+	for i, s := range gv.Servers {
+		serverIndex[s.ID] = i
+	}
+
+	// Servers column.
+	y := 0
+	for _, s := range gv.Servers {
+		node := GraphServer{
+			Server: s,
+			Label:  truncate(s.Name, serverNameMax),
+			Level:  statusLevel(s.Status),
+		}
+		for j, c := range s.Checks {
+			label := c.DisplayName
+			if c.IPVersion != "" {
+				label = truncate(label, checkLabelMax-3) + " " + shortIPVersion(c.IPVersion)
+			}
+			title := fmt.Sprintf("%s: %s", label, c.State)
+			if c.LastError != "" {
+				title += " · " + c.LastError
+			} else if l := formatLatency(c.LastDuration); l != "" {
+				title += " · " + l
+			}
+			node.Checks = append(node.Checks, GraphCheck{
+				CX:    20 + (j%checksPerRow)*(serverWidth-24)/checksPerRow,
+				CY:    serverHeadHeight + (j/checksPerRow)*checkRowHeight + 4,
+				Key:   checkKey(gv.ID, s.ID, c.ID),
+				Label: truncate(label, checkLabelMax),
+				Title: title,
+				Level: statusLevel(c.State),
+			})
+		}
+		rows := (len(s.Checks) + checksPerRow - 1) / checksPerRow
+		height := serverHeadHeight + rows*checkRowHeight + serverPadBottom
+		if rows == 0 {
+			height = serverHeadHeight + serverPadBottom
+		}
+		node.GraphBox = GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: height}
+		g.Servers = append(g.Servers, node)
+		y += height + nodeGap
+	}
+	if len(gv.Outside) > 0 {
+		g.Outside = &GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: fipHeight}
+		y += fipHeight + nodeGap
+	}
+	rightHeight := max(0, y-nodeGap)
+
+	// Floating IPs column, ordered by the server they point at to keep lines from crossing.
+	type sortedFIP struct {
+		FloatingIPView
+		rank int
+	}
+	var fips []sortedFIP
+	for _, s := range gv.Servers {
+		for _, f := range s.FloatingIPs {
+			fips = append(fips, sortedFIP{f, serverIndex[s.ID]})
+		}
+	}
+	for _, f := range gv.Outside {
+		fips = append(fips, sortedFIP{f, len(gv.Servers)})
+	}
+	for _, f := range gv.Unassigned {
+		fips = append(fips, sortedFIP{f, len(gv.Servers) + 1})
+	}
+	slices.SortStableFunc(fips, func(a, b sortedFIP) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.Name, b.Name))
+	})
+
+	y = 0
+	for _, f := range fips {
+		level := "unknown"
+		if i, ok := serverIndex[f.TargetID]; ok {
+			level = g.Servers[i].Level
+		}
+		g.FloatingIPs = append(g.FloatingIPs, GraphFloatingIP{
+			GraphBox:       GraphBox{X: graphPadding, Y: y, W: fipWidth, H: fipHeight},
+			FloatingIPView: f.FloatingIPView,
+			Label:          truncate(f.Name, fipNameMax),
+			Level:          level,
+		})
+		y += fipHeight + nodeGap
+	}
+	leftHeight := max(0, y-nodeGap)
+
+	// Center the shorter column against the taller one.
+	height := max(leftHeight, rightHeight)
+	g.Height = height + 2*graphPadding
+	shiftLeft, shiftRight := graphPadding+(height-leftHeight)/2, graphPadding+(height-rightHeight)/2
+	for i := range g.FloatingIPs {
+		g.FloatingIPs[i].Y += shiftLeft
+	}
+	for i := range g.Servers {
+		g.Servers[i].Y += shiftRight
+	}
+	if g.Outside != nil {
+		g.Outside.Y += shiftRight
+	}
+
+	g.Edges = buildEdges(g, serverIndex)
+	return g
+}
+
+// buildEdges draws a line from every floating IP to the server it points at, and a dashed one to the server it
+// is about to be moved to. Lines into a server are spread over its left side, in the order of their sources.
+func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
+	type edge struct {
+		from    GraphBox
+		to      *GraphBox
+		level   string
+		pending bool
+	}
+	var edges []edge
+	for _, f := range g.FloatingIPs {
+		if i, ok := serverIndex[f.TargetID]; ok {
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: g.Servers[i].Level})
+		} else if f.TargetID != "" && g.Outside != nil {
+			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, level: "unknown"})
+		}
+		if f.MovingTo == "" {
+			continue
+		}
+		for i := range g.Servers {
+			if g.Servers[i].Server.Name == f.MovingTo {
+				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, level: "warn", pending: true})
+				break
+			}
+		}
+	}
+
+	incoming := map[*GraphBox][]int{}
+	for i, e := range edges {
+		incoming[e.to] = append(incoming[e.to], i)
+	}
+
+	out := make([]GraphEdge, len(edges))
+	for to, idx := range incoming {
+		for n, i := range idx {
+			e := edges[i]
+			x1, y1 := e.from.X+e.from.W, e.from.midY()
+			x2, y2 := to.X, to.Y+(n+1)*to.H/(len(idx)+1)
+			dx := (x2 - x1) / 2
+			out[i] = GraphEdge{
+				Path:    fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, x1+dx, y1, x2-dx, y2, x2, y2),
+				Level:   e.level,
+				Pending: e.pending,
+			}
+		}
+	}
+	// Draw pending lines on top.
+	slices.SortStableFunc(out, func(a, b GraphEdge) int {
+		if a.Pending == b.Pending {
+			return 0
+		}
+		if a.Pending {
+			return 1
+		}
+		return -1
+	})
+	return out
+}
+
+func statusLevel(status string) string {
+	switch status {
+	case "healthy":
+		return "ok"
+	case "unhealthy":
+		return "error"
+	default:
+		return "unknown"
+	}
+}
+
+func shortIPVersion(v string) string {
+	switch v {
+	case "ipv4":
+		return "v4"
+	case "ipv6":
+		return "v6"
+	default:
+		return v
+	}
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
