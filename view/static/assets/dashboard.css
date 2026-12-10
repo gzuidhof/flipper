@@ -390,19 +390,8 @@
 .plans { margin-top: 0.6em; list-style: none; }
 .plan { padding: 0.75em 0; border-top: 1px solid var(--line); }
 .plan:first-child { border-top: none; }
-.plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.6em; }
+.plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.6em; margin-bottom: 0.45em; }
 .plan-id { font-size: 0.72rem; }
-
-/* Progress of a plan: planned, executing, executed or failed. */
-.plan-steps { display: flex; align-items: center; margin: 0.55em 0 0.45em; list-style: none; color: #a1a1aa; font-size: 0.72rem; }
-.plan-steps li { display: inline-flex; align-items: center; gap: 0.35em; }
-.plan-steps li::before { content: ""; width: 0.5em; height: 0.5em; border: 1.5px solid currentColor; border-radius: 50%; }
-.plan-steps li + li::after { order: -1; content: ""; width: 1.6em; margin-right: 0.35em; border-top: 1.5px solid var(--line); }
-.plan-steps li.done { color: #3f3f46; }
-.plan-steps li.done::before { background: currentColor; }
-.plan-steps li.current, .plan-steps li.last { color: var(--lvl); font-weight: 600; }
-.plan-steps li.current::before { animation: step-pulse 1.2s ease-in-out infinite; }
-@keyframes step-pulse { 50% { opacity: 0.3; } }
 
 /* The moves of a plan: floating IP, from server, to server. */
 .plan-moves { display: grid; gap: 0.3em; list-style: none; }
@@ -739,7 +728,6 @@ body.panel-open { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
     .live[data-state="on"] .live-dot { animation: none; }
-    .plan-steps li.current::before { animation: none; }
     .panel-sheet, .panel-backdrop { animation: none; }
     .ping::before { animation: ping-fade 900ms ease-out forwards; }
     .ping span { animation: ping-fade 1500ms ease-out forwards; }
@@ -750,8 +738,9 @@ body.panel-open { overflow: hidden; }
 .results .run-summary td { padding: 0; }
 .run-toggle {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.5em;
+    gap: 0.2em 0.8em;
     width: 100%;
     padding: 0.3em 0.6em 0.3em 0;
     border: none;
@@ -763,7 +752,9 @@ body.panel-open { overflow: hidden; }
 .run-toggle:hover { background: #fafafa; }
 .run-toggle:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
 .run-marker { width: 1em; color: var(--muted); }
-.run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; white-space: nowrap; } /* "✓ 999 passed" */
+.run-part { display: inline-flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
+.run-check { color: #3f3f46; }
+.run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; } /* "✓ 999 passed" */
 .run-meta { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .results tr[hidden] { display: none; }
 

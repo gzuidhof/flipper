@@ -280,12 +280,10 @@ func TestBuildPlans(t *testing.T) {
 	assert.Equal(t, []string{"pending-a", "plan-p2", "plan-p3", "plan-p1"}, keys)
 
 	assert.Equal(t, "read-only", plans[0].Status)
-	assert.Equal(t, 1, plans[0].Step)
 	assert.Equal(t, "error", plans[0].Actions[0].FromLevel)
 	assert.Equal(t, "ok", plans[0].Actions[0].ToLevel)
 	assert.Equal(t, "Failed", plans[1].Label)
-	assert.Equal(t, 3, plans[1].Step)
-	assert.Equal(t, 2, plans[2].Step)
+	assert.Equal(t, "Executing", plans[2].Label)
 }
 
 func TestBuildPlanDiagram(t *testing.T) {

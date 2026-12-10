@@ -19,11 +19,9 @@ type PlanView struct {
 	GroupID   string
 	GroupName string
 	// Status is "pending", "read-only", "executing", "executed" or "failed".
-	Status string
-	Label  string
-	Level  string
-	// Step is how far the plan got: 1 planned, 2 executing, 3 done (executed or failed).
-	Step     int
+	Status   string
+	Label    string
+	Level    string
 	Started  time.Time
 	Duration string
 	Error    string
@@ -58,7 +56,7 @@ func buildPlans(groups []state.Group) []PlanView {
 		if len(g.PendingActions) > 0 {
 			p := PlanView{
 				Key: "pending-" + g.ID, GroupID: g.ID, GroupName: g.DisplayName,
-				Status: "pending", Label: "Pending", Level: "warn", Step: 1, Actions: actions(g.PendingActions),
+				Status: "pending", Label: "Pending", Level: "warn", Actions: actions(g.PendingActions),
 			}
 			p.Diagram = buildPlanDiagram(p.Actions, g)
 			if g.ReadOnly {
@@ -74,11 +72,11 @@ func buildPlans(groups []state.Group) []PlanView {
 			}
 			switch rec.Status {
 			case state.PlanExecuting:
-				p.Label, p.Level, p.Step = "Executing", "warn", 2
+				p.Label, p.Level = "Executing", "warn"
 			case state.PlanFailed:
-				p.Label, p.Level, p.Step = "Failed", "error", 3
+				p.Label, p.Level = "Failed", "error"
 			default:
-				p.Label, p.Level, p.Step = "Executed", "ok", 3
+				p.Label, p.Level = "Executed", "ok"
 			}
 			if rec.Duration > 0 {
 				p.Duration = formatLatency(rec.Duration)

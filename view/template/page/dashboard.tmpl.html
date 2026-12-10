@@ -133,11 +133,6 @@
         </button>
         {{ end }}
     </div>
-    <ol class="plan-steps" aria-label="Progress">
-        <li class="done">Planned</li>
-        <li class="{{ if ge .Step 2 }}done{{ end }}{{ if eq .Step 2 }} current{{ end }}">Executing</li>
-        <li class="{{ if ge .Step 3 }}done last{{ end }}">{{ if eq .Status "failed" }}Failed{{ else }}Executed{{ end }}</li>
-    </ol>
     <ul class="plan-moves">
         {{ range .Actions }}
         <li>

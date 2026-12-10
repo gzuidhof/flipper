@@ -200,8 +200,16 @@
         const rows = [...tbody.querySelectorAll("tr[data-outcome]")];
         let start = 0;
         while (start < rows.length) {
-            let end = start + 1;
-            while (end < rows.length && rows[end].dataset.outcome === rows[start].dataset.outcome) end++;
+            // A run continues while no check changes its outcome: the results of several checks are interleaved,
+            // so one failing and one passing check still make a single run.
+            const outcomes = new Map();
+            let end = start;
+            while (end < rows.length) {
+                const { checkName, outcome } = rows[end].dataset;
+                if (outcomes.has(checkName) && outcomes.get(checkName) !== outcome) break;
+                outcomes.set(checkName, outcome);
+                end++;
+            }
             const run = rows.slice(start, end);
             start = end;
             if (run.length < minRun) {
@@ -212,15 +220,9 @@
             const open = openRuns.has(key);
             for (const row of run) row.hidden = !open;
 
-            const first = run[0];
-            const ok = first.dataset.outcome === "ok";
-            const checks = [...new Set(run.map((row) => row.dataset.checkName))].join(", ");
-            const times = run.map((row) => new Date(row.querySelector("time").dateTime));
-            const range = fmtTime(times[times.length - 1]) + "–" + fmtTime(times[0]);
-            const outcome = ok ? run.length + " passed" : run.length + " × " + first.querySelector(".result").textContent.trim().replace(/^✕\s*/, "");
-
             const summary = document.createElement("tr");
-            summary.className = "run-summary " + (ok ? "lvl-ok" : "lvl-error");
+            const failing = [...outcomes.values()].some((outcome) => outcome !== "ok");
+            summary.className = "run-summary " + (failing ? "lvl-error" : "lvl-ok");
             const cell = document.createElement("td");
             cell.colSpan = 4;
             const button = document.createElement("button");
@@ -231,16 +233,33 @@
             const marker = document.createElement("span");
             marker.className = "run-marker";
             marker.textContent = open ? "▾" : "▸";
-            const result = document.createElement("span");
-            result.className = "run-result";
-            result.textContent = (ok ? "✓ " : "✕ ") + outcome;
+            button.append(marker);
+
+            // A part per check, in the order they appear: "Health v4 ✕ 20 × HTTP 404".
+            for (const [check, outcome] of outcomes) {
+                const own = run.filter((row) => row.dataset.checkName === check);
+                const ok = outcome === "ok";
+                const part = document.createElement("span");
+                part.className = "run-part " + (ok ? "lvl-ok" : "lvl-error");
+                const name = document.createElement("span");
+                name.className = "run-check";
+                name.textContent = check;
+                const result = document.createElement("span");
+                result.className = "run-result";
+                result.textContent = ok ? "✓ " + own.length + " passed"
+                    : "✕ " + own.length + " × " + own[0].querySelector(".result").textContent.trim().replace(/^✕\s*/, "");
+                part.append(name, result);
+                button.append(part);
+            }
+
+            const times = run.map((row) => new Date(row.querySelector("time").dateTime));
             const meta = document.createElement("span");
             meta.className = "run-meta";
-            meta.textContent = checks + " · " + range;
-            button.append(marker, result, meta);
+            meta.textContent = fmtTime(times[times.length - 1]) + "–" + fmtTime(times[0]);
+            button.append(meta);
             cell.append(button);
             summary.append(cell);
-            first.before(summary);
+            run[0].before(summary);
         }
     };
     dash.addEventListener("click", (e) => {
