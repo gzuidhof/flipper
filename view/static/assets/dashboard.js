@@ -387,43 +387,50 @@
     };
 
     // The browser tab shows the overall status: the number of unhealthy servers in the title, and a colored dot
-    // on the icon.
+    // on the icon. The icon is the logo as an SVG data URI that turns white in dark mode; drawn on a canvas, it is
+    // given the color of the current mode itself.
     const baseTitle = document.title;
     const icon = document.querySelector('link[rel="icon"]');
-    let logo = null;
+    const baseIcon = icon && icon.getAttribute("href");
+    const darkMode = matchMedia("(prefers-color-scheme: dark)");
+    const logos = {};
+    const loadLogo = (fill) => (logos[fill] ||= new Promise((resolve, reject) => {
+        const svg = decodeURIComponent(baseIcon.slice(baseIcon.indexOf(",") + 1))
+            .replace(/<style>.*<\/style>/, "<style>path{fill:" + fill + "}</style>")
+            .replace("<svg ", "<svg width='64' height='64' ");
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = "data:image/svg+xml," + encodeURIComponent(svg);
+    }));
     let iconLevel = null;
     const drawIcon = async (level) => {
-        logo ||= new Promise((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = reject;
-            img.src = icon.dataset.base || icon.href;
-        });
-        icon.dataset.base ||= icon.href;
         const color = { ok: "--ok", warn: "--warn", error: "--error" }[level];
-        if (!color) { icon.href = icon.dataset.base; return; }
+        if (!color || !baseIcon.startsWith("data:image/svg+xml,")) { icon.href = baseIcon; return; }
         try {
-            const img = await logo;
+            const img = await loadLogo(darkMode.matches ? "#fff" : "#000");
             if (iconLevel !== level) return; // Changed again while loading.
             const size = 64;
             const canvas = document.createElement("canvas");
             canvas.width = canvas.height = size;
             const ctx = canvas.getContext("2d");
-            const scale = Math.min(size / img.width, size / img.height);
-            ctx.drawImage(img, (size - img.width * scale) / 2, (size - img.height * scale) / 2, img.width * scale, img.height * scale);
+            ctx.drawImage(img, 0, 0, size, size);
+            // The dot, with a ring cut out of the logo around it.
+            ctx.globalCompositeOperation = "destination-out";
             ctx.beginPath();
-            ctx.arc(size - 15, size - 15, 14, 0, 2 * Math.PI);
-            ctx.fillStyle = "#fff";
+            ctx.arc(size - 15, size - 15, 15, 0, 2 * Math.PI);
             ctx.fill();
+            ctx.globalCompositeOperation = "source-over";
             ctx.beginPath();
-            ctx.arc(size - 15, size - 15, 10, 0, 2 * Math.PI);
+            ctx.arc(size - 15, size - 15, 11, 0, 2 * Math.PI);
             ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(color).trim();
             ctx.fill();
             icon.href = canvas.toDataURL("image/png");
         } catch {
-            // Keep the plain icon.
+            icon.href = baseIcon;
         }
     };
+    darkMode.addEventListener("change", () => { iconLevel = null; applyTabStatus(); });
     const applyTabStatus = () => {
         const overview = target.querySelector(".overview");
         if (!overview) return;
