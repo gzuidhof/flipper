@@ -1,0 +1,253 @@
+// Live dashboard: view mode, live updates over server-sent events, check pings, tooltips, the server
+// detail panel and copy buttons.
+(() => {
+    const dash = document.querySelector(".dash");
+    const live = document.getElementById("live");
+    const target = document.getElementById("dashboard");
+    const pings = document.getElementById("pings");
+    const panel = document.getElementById("panel");
+    const panelBody = document.getElementById("panel-body");
+    // The dashboard and the detail panel are both updated live.
+    const roots = [target, panelBody];
+    const storage = {
+        get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+        set(key, value) { try { localStorage.setItem(key, value); } catch { /* Not available. */ } },
+    };
+
+    // View mode and the expanded activity log live outside #dashboard, so they survive live updates.
+    const setMode = (mode) => {
+        dash.dataset.mode = mode;
+        pings.replaceChildren(); // They are placed for the other view.
+        for (const b of document.querySelectorAll("[data-set-mode]")) {
+            b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
+        }
+        storage.set("flipper.mode", mode);
+    };
+    setMode(storage.get("flipper.mode") === "graph" ? "graph" : "list");
+    document.addEventListener("click", (e) => {
+        const mode = e.target.closest("[data-set-mode]");
+        if (mode) setMode(mode.dataset.setMode);
+        if (e.target.closest("[data-toggle-activity]")) {
+            dash.dataset.activity = dash.dataset.activity === "all" ? "collapsed" : "all";
+        }
+    });
+
+    const setLive = (state, text) => {
+        live.dataset.state = state;
+        live.querySelector(".live-text").textContent = text;
+    };
+
+    const fmtDur = (s) => {
+        if (s < 60) return s + "s";
+        if (s < 3600) return Math.floor(s / 60) + "m";
+        if (s < 86400) return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+        return Math.floor(s / 86400) + "d " + Math.floor((s % 86400) / 3600) + "h";
+    };
+    const tick = () => {
+        const now = Date.now();
+        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[data-ago]")])) {
+            const s = Math.max(0, Math.round((now - Date.parse(el.dateTime)) / 1000));
+            el.textContent = el.dataset.ago === "dur" ? fmtDur(s) : s < 3 ? "just now" : fmtDur(s) + " ago";
+        }
+    };
+    const localize = () => {
+        const today = new Date().toDateString();
+        for (const el of roots.flatMap((r) => [...r.querySelectorAll("time[datetime]")])) {
+            const d = new Date(el.dateTime);
+            el.title = d.toLocaleString();
+            if (el.hasAttribute("data-clock")) {
+                el.textContent = d.toDateString() === today
+                    ? d.toLocaleTimeString()
+                    : d.toLocaleDateString() + " " + d.toLocaleTimeString();
+            }
+        }
+    };
+    const refresh = () => { localize(); tick(); };
+    refresh();
+    setInterval(tick, 1000);
+
+    // A check result pings the check's dot. Pings are drawn in an overlay outside #dashboard, so a live update
+    // replacing the dashboard doesn't cut them short.
+    const ping = (check) => {
+        const scope = panel.hidden ? target : panelBody;
+        for (const el of scope.querySelectorAll('[data-check="' + CSS.escape(check.key) + '"]')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width) continue; // In the hidden view.
+            const p = document.createElement("div");
+            p.className = "ping " + (check.ok ? "ping-ok" : "ping-bad");
+            p.style.left = r.left + r.width / 2 + window.scrollX + "px";
+            p.style.top = r.top + r.height / 2 + window.scrollY + "px";
+            const label = document.createElement("span");
+            label.textContent = check.ok ? check.latency : "failed";
+            p.append(label);
+            pings.append(p);
+            setTimeout(() => p.remove(), 1600);
+        }
+    };
+
+    // Tooltips for past check results. The tooltip lives outside #dashboard, and is moved to whatever is under
+    // the pointer after a live update replaces the element it was showing.
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    tip.hidden = true;
+    document.body.append(tip);
+    let pointer = null;
+    const tipLine = (cls, text) => {
+        const el = document.createElement("div");
+        el.className = cls;
+        el.textContent = text;
+        tip.append(el);
+        return el;
+    };
+    const showTip = (el) => {
+        const d = el.dataset;
+        const ok = d.ok === "true";
+        const at = new Date(d.at);
+        const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
+        tip.replaceChildren();
+        tip.dataset.ok = String(ok);
+        const name = el.closest("[data-tip-name]");
+        if (name) tipLine("tip-name", name.dataset.tipName);
+        tipLine("tip-time", at.toLocaleTimeString() + " · " + (ago < 3 ? "just now" : fmtDur(ago) + " ago"));
+        tipLine("tip-result", (ok ? "Passed" : "Failed") + (d.latency ? " in " + d.latency : "")
+            + (d.code && d.code !== "0" ? " · HTTP " + d.code : ""));
+        if (d.error) tipLine("tip-error", d.error);
+        if (d.streak) tipLine("tip-streak", d.streak);
+        if (d.state) tipLine("tip-state", "Check " + d.state + " after this result");
+
+        tip.hidden = false;
+        const r = el.getBoundingClientRect();
+        const t = tip.getBoundingClientRect();
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 8);
+        const top = r.top - t.height - 8 >= 8 ? r.top - t.height - 8 : r.bottom + 8;
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+    };
+    const hideTip = () => { tip.hidden = true; };
+    dash.addEventListener("pointerover", (e) => {
+        const el = e.target.closest("[data-tip]");
+        if (el) showTip(el);
+    });
+    dash.addEventListener("pointerout", (e) => {
+        if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest("[data-tip]")) hideTip();
+    });
+    document.addEventListener("pointermove", (e) => { pointer = [e.clientX, e.clientY]; }, { passive: true });
+    window.addEventListener("scroll", hideTip, { passive: true });
+    const refreshTip = () => {
+        if (tip.hidden || !pointer) return;
+        const under = document.elementFromPoint(pointer[0], pointer[1]);
+        const el = under && under.closest("[data-tip]");
+        if (el) showTip(el); else hideTip();
+    };
+
+    // Copy buttons. The clipboard API needs a secure context (https or localhost), so fall back to a selection.
+    const copyText = async (text) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.append(area);
+            area.select();
+            const ok = document.execCommand("copy");
+            area.remove();
+            return ok;
+        }
+    };
+    document.addEventListener("click", async (e) => {
+        const button = e.target.closest("[data-copy]");
+        if (!button) return;
+        e.stopPropagation();
+        const ok = await copyText(button.dataset.copy);
+        button.classList.add(ok ? "copied" : "copy-failed");
+        setTimeout(() => button.classList.remove("copied", "copy-failed"), 1200);
+        // The button may be replaced by a live update, so the confirmation floats in the overlay.
+        const r = button.getBoundingClientRect();
+        const note = document.createElement("div");
+        note.className = "copy-note" + (ok ? "" : " copy-note-failed");
+        note.setAttribute("role", "status");
+        note.textContent = ok ? "Copied" : "Copy failed";
+        note.style.left = r.left + r.width / 2 + window.scrollX + "px";
+        note.style.top = r.top + window.scrollY + "px";
+        pings.append(note);
+        setTimeout(() => note.remove(), 1300);
+    }, true);
+
+    // Detail panel of a server. Its content is fetched when it opens, and again on every live update.
+    let openServer = null;
+    let opener = null;
+    let loading = false;
+    let reloadPanel = false;
+    const loadPanel = async () => {
+        if (!openServer) return;
+        if (loading) { reloadPanel = true; return; }
+        loading = true;
+        const wanted = openServer;
+        try {
+            const res = await fetch("/dashboard/server?group=" + encodeURIComponent(wanted.group)
+                + "&server=" + encodeURIComponent(wanted.server), { cache: "no-store" });
+            const html = res.ok ? await res.text()
+                : '<p class="muted">This server is no longer monitored.</p>';
+            if (openServer === wanted) {
+                panelBody.innerHTML = html;
+                refresh();
+                refreshTip();
+            }
+        } catch {
+            // Keep what is shown, the next live update tries again.
+        } finally {
+            loading = false;
+            if (reloadPanel) { reloadPanel = false; loadPanel(); }
+        }
+    };
+    const openPanel = (el) => {
+        openServer = { group: el.dataset.group, server: el.dataset.server };
+        opener = el;
+        panelBody.innerHTML = '<p class="muted">Loading…</p>';
+        panel.hidden = false;
+        document.body.classList.add("panel-open");
+        panel.querySelector(".panel-close").focus();
+        loadPanel();
+    };
+    const closePanel = () => {
+        if (!openServer) return;
+        openServer = null;
+        panel.hidden = true;
+        document.body.classList.remove("panel-open");
+        hideTip();
+        if (opener && opener.isConnected) opener.focus();
+    };
+    dash.addEventListener("click", (e) => {
+        if (e.target.closest("[data-close-panel]")) { closePanel(); return; }
+        const el = e.target.closest("[data-open-server]");
+        if (el && !e.target.closest("a")) openPanel(el);
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { closePanel(); return; }
+        const el = e.target.closest && e.target.closest('[data-open-server][role="button"]');
+        if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPanel(el); }
+    });
+
+    if (!("EventSource" in window)) {
+        setLive("off", "Live updates unavailable");
+        return;
+    }
+    const es = new EventSource("/v1/state/stream");
+    es.addEventListener("open", () => setLive("on", "Live"));
+    es.addEventListener("error", () => setLive("off", "Reconnecting…"));
+    es.addEventListener("update", (e) => {
+        target.innerHTML = e.data;
+        refresh();
+        refreshTip();
+        loadPanel();
+        setLive("on", "Live");
+    });
+    es.addEventListener("check", (e) => {
+        if (document.hidden) return;
+        try { ping(JSON.parse(e.data)); } catch { /* Ignore malformed events. */ }
+    });
+})();

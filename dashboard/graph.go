@@ -96,7 +96,6 @@ type GraphCheck struct {
 	SwatchX int
 	Label   string
 	Title   string
-	Level   string
 	History []GraphSample
 }
 
@@ -129,7 +128,7 @@ func buildGraph(gv GroupView) Graph {
 		node := GraphServer{
 			Server: s,
 			Label:  truncate(s.Name, serverNameMax),
-			Level:  statusLevel(s.Status),
+			Level:  s.Level,
 		}
 
 		// The name is on the first line, then the location and IPs. IPv6 gets a line of its own, it's long.
@@ -162,7 +161,6 @@ func buildGraph(gv GroupView) Graph {
 				SwatchX:   checkSwatchX,
 				Label:     shortCheckLabel(c.Check),
 				Title:     title,
-				Level:     statusLevel(c.State),
 				History:   historyBubblesFor(c.Samples),
 			})
 		}

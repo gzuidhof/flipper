@@ -64,6 +64,8 @@ type GroupView struct {
 // ServerView is a server prepared for display, with the floating IPs that point at it.
 type ServerView struct {
 	state.Server
+	// Level is the style level of the server's status.
+	Level       string
 	GroupID     string
 	FloatingIPs []FloatingIPView
 	Checks      []CheckView
@@ -86,6 +88,8 @@ type CheckView struct {
 	Key string
 	// TipName names the check and its server in tooltips.
 	TipName string
+	// Level is the style level of the check's state.
+	Level string
 	// Color tells the checks of a server apart in charts.
 	Color   string
 	Streak  Streak
@@ -118,6 +122,7 @@ func buildCheckView(groupID string, s state.Server, i int, c state.Check) CheckV
 		Key:     checkKey(groupID, s.ID, c.ID),
 		TipName: checkLabel(c) + " · " + s.Name,
 		Color:   checkColors[i%len(checkColors)],
+		Level:   statusLevel(c.State),
 		Streak:  streakFor(c),
 		Samples: make([]SampleView, 0, len(c.History)),
 	}
@@ -237,7 +242,7 @@ func buildGroupView(g state.Group) GroupView {
 	}
 
 	for _, s := range g.Servers {
-		sv := ServerView{Server: s, GroupID: g.ID, FloatingIPs: byServer[s.ID]}
+		sv := ServerView{Server: s, Level: statusLevel(s.Status), GroupID: g.ID, FloatingIPs: byServer[s.ID]}
 		for i, c := range s.Checks {
 			sv.Checks = append(sv.Checks, buildCheckView(g.ID, s, i, c))
 		}
