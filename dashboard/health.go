@@ -132,10 +132,3 @@ func availabilityFor(hist historyFunc, key state.CheckKey, now time.Time, span t
 	}
 	return a.finish()
 }
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return fmt.Sprintf("%d %ss", n, word)
-}
