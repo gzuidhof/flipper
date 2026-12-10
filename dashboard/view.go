@@ -118,9 +118,10 @@ type CheckView struct {
 
 // Streak is a check's current run of passes or failures, and how close it is to changing state.
 type Streak struct {
-	// Text is short, e.g. "✓ 12" or "✕ 1/3".
-	Text  string
-	Title string
+	// Text is short, e.g. "✓ 12" or "✕ 1/3". Caption says what it counts, e.g. "failures before unhealthy".
+	Text    string
+	Caption string
+	Title   string
 	// Level is "ok" while passing, "warn" while about to change state and "error" while failing.
 	Level string
 }
@@ -166,15 +167,19 @@ func streakFor(c state.Check) Streak {
 	if c.History[len(c.History)-1].OK {
 		if c.State != string(resource.StatusHealthy) && c.RiseThreshold > 1 {
 			return Streak{Text: fmt.Sprintf("✓ %d/%d", c.Rise, c.RiseThreshold), Level: "warn",
-				Title: fmt.Sprintf("%d of the %d passes in a row needed to turn healthy", c.Rise, c.RiseThreshold)}
+				Caption: "passes before healthy",
+				Title:   fmt.Sprintf("%d of the %d passes in a row needed to turn healthy", c.Rise, c.RiseThreshold)}
 		}
-		return Streak{Text: fmt.Sprintf("✓ %d", c.Rise), Level: "ok", Title: fmt.Sprintf("Passed %d times in a row", c.Rise)}
+		return Streak{Text: fmt.Sprintf("✓ %d", c.Rise), Level: "ok", Caption: "passes in a row",
+			Title: fmt.Sprintf("Passed %d times in a row", c.Rise)}
 	}
 	if c.State != string(resource.StatusUnhealthy) && c.FallThreshold > 1 {
 		return Streak{Text: fmt.Sprintf("✕ %d/%d", c.Fall, c.FallThreshold), Level: "warn",
-			Title: fmt.Sprintf("%d of the %d failures in a row needed to turn unhealthy", c.Fall, c.FallThreshold)}
+			Caption: "failures before unhealthy",
+			Title:   fmt.Sprintf("%d of the %d failures in a row needed to turn unhealthy", c.Fall, c.FallThreshold)}
 	}
-	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: "error", Title: fmt.Sprintf("Failed %d times in a row", c.Fall)}
+	return Streak{Text: fmt.Sprintf("✕ %d", c.Fall), Level: "error", Caption: "failures in a row",
+		Title: fmt.Sprintf("Failed %d times in a row", c.Fall)}
 }
 
 func sampleStreak(c state.Check, s state.Sample) string {

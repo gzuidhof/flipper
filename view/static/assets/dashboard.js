@@ -174,7 +174,69 @@
             }
         }
     };
-    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); };
+    // Runs of results with the same outcome in the panel's result table are collapsed into a summary row, which
+    // expands them. A live update renders all rows again, so the runs are collapsed again after each, keeping the
+    // runs that were expanded (by their oldest row, which stays the same while a run grows).
+    const openRuns = new Set();
+    const minRun = 3;
+    const applyResultRuns = () => {
+        const tbody = panelBody.querySelector(".results tbody");
+        if (!tbody) return;
+        for (const old of tbody.querySelectorAll(".run-summary")) old.remove();
+        const rows = [...tbody.querySelectorAll("tr[data-outcome]")];
+        let start = 0;
+        while (start < rows.length) {
+            let end = start + 1;
+            while (end < rows.length && rows[end].dataset.outcome === rows[start].dataset.outcome) end++;
+            const run = rows.slice(start, end);
+            start = end;
+            if (run.length < minRun) {
+                for (const row of run) row.hidden = false;
+                continue;
+            }
+            const key = run[run.length - 1].dataset.key;
+            const open = openRuns.has(key);
+            for (const row of run) row.hidden = !open;
+
+            const first = run[0];
+            const ok = first.dataset.outcome === "ok";
+            const checks = [...new Set(run.map((row) => row.dataset.checkName))].join(", ");
+            const times = run.map((row) => new Date(row.querySelector("time").dateTime));
+            const range = times[times.length - 1].toLocaleTimeString() + "–" + times[0].toLocaleTimeString();
+            const outcome = ok ? run.length + " passed" : run.length + " × " + first.querySelector(".result").textContent.trim().replace(/^✕\s*/, "");
+
+            const summary = document.createElement("tr");
+            summary.className = "run-summary " + (ok ? "lvl-ok" : "lvl-error");
+            const cell = document.createElement("td");
+            cell.colSpan = 4;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "run-toggle";
+            button.dataset.run = key;
+            button.setAttribute("aria-expanded", String(open));
+            const marker = document.createElement("span");
+            marker.className = "run-marker";
+            marker.textContent = open ? "▾" : "▸";
+            const result = document.createElement("span");
+            result.className = "run-result";
+            result.textContent = (ok ? "✓ " : "✕ ") + outcome;
+            const meta = document.createElement("span");
+            meta.className = "run-meta";
+            meta.textContent = checks + " · " + range;
+            button.append(marker, result, meta);
+            cell.append(button);
+            summary.append(cell);
+            first.before(summary);
+        }
+    };
+    dash.addEventListener("click", (e) => {
+        const toggle = e.target.closest(".run-toggle");
+        if (!toggle) return;
+        if (!openRuns.delete(toggle.dataset.run)) openRuns.add(toggle.dataset.run);
+        applyResultRuns();
+    });
+
+    const refresh = () => { localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); };
     refresh();
     setInterval(tick, 1000);
 

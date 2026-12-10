@@ -490,22 +490,52 @@
             {{ template "swatch" .Color }}
             <span class="dot" data-check="{{ .Key }}"></span>
             <strong>{{ .DisplayName }}</strong>{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}
-            <span class="detail-check-state">{{ .State }}</span>
-            {{ if .Streak.Text }}<span class="detail-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</span>{{ end }}
+            <span class="check-pill">{{ if eq .State "healthy" }}✓ healthy{{ else if eq .State "unhealthy" }}✕ unhealthy{{ else }}… {{ .State }}{{ end }}</span>
         </div>
-        <p class="meta">
-            Last run {{ template "ago" .LastRun }}{{ with .Latency }}, took {{ . }}{{ end }}{{ if .StatusCode }}, HTTP {{ .StatusCode }}{{ end }}
-            {{ if .Streak.Title }}· {{ .Streak.Title }}{{ end }}
-            {{ with .Availability }}· {{ template "availability" . }} passed in the last {{ .Span }}{{ end }}
-        </p>
-        {{ with .Cert }}<p class="meta"><span class="cert-text lvl-{{ .Level }}">{{ .Title }}.</span></p>{{ end }}
-        {{ with .Config }}
-        <p class="meta"><span class="mono">{{ .Method }} {{ .Type }}://{{ if .Host }}{{ .Host }}{{ else }}&lt;server IP&gt;{{ end }}:{{ .Port }}{{ .Path }}</span></p>
-        <p class="meta">Every {{ .Interval }} with a {{ .Timeout }} timeout. Turns healthy after {{ .Rise }} {{ if eq .Rise 1 }}pass{{ else }}passes{{ end }} in a row, unhealthy after {{ .Fall }} {{ if eq .Fall 1 }}failure{{ else }}failures{{ end }} in a row.</p>
-        {{ end }}
-        {{ if .LastError }}<pre class="text-error">{{ .LastError }}</pre>{{ end }}
+        {{ with .Config }}<p class="check-endpoint mono">{{ .Method }} {{ .Type }}://{{ if .Host }}{{ .Host }}{{ else }}&lt;server IP&gt;{{ end }}:{{ .Port }}{{ .Path }}</p>{{ end }}
+
+        <div class="check-tiles">
+            <div class="tile{{ if .LastError }} lvl-error{{ else if not .LastRun.IsZero }} lvl-ok{{ end }}">
+                <span class="tile-label">Last result</span>
+                <span class="tile-value">{{ if .LastRun.IsZero }}–{{ else if .LastError }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ else }}✓ {{ .Latency }}{{ end }}</span>
+                <span class="tile-caption">{{ if .LastRun.IsZero }}not run yet{{ else }}{{ if and .StatusCode (not .LastError) }}HTTP {{ .StatusCode }} · {{ end }}{{ template "ago" .LastRun }}{{ end }}</span>
+            </div>
+            {{ if .Streak.Text }}
+            <div class="tile lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">
+                <span class="tile-label">Streak</span>
+                <span class="tile-value">{{ .Streak.Text }}</span>
+                <span class="tile-caption">{{ .Streak.Caption }}</span>
+            </div>
+            {{ end }}
+            {{ with .Availability }}
+            <div class="tile lvl-{{ .Level }}" title="{{ .Passed }} of {{ .Count }} checks passed">
+                <span class="tile-label">Passed</span>
+                <span class="tile-value">{{ .Percent }}</span>
+                <span class="tile-caption">last {{ .Span }}</span>
+            </div>
+            {{ end }}
+            {{ with .Cert }}
+            <div class="tile lvl-{{ .Level }}" title="{{ .Title }}">
+                <span class="tile-label"><span class="icon-lock" aria-hidden="true"></span>Certificate</span>
+                <span class="tile-value">{{ .Left }}</span>
+                <span class="tile-caption">{{ if eq .Left "expired" }}needs renewing{{ else }}until it expires{{ end }}</span>
+            </div>
+            {{ end }}
+        </div>
+
+        {{ if .LastError }}<pre class="check-error-box">{{ .LastError }}</pre>{{ end }}
+
         <span class="hist detail-hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
         {{ template "results" . }}
+
+        {{ with .Config }}
+        <p class="check-settings">
+            <span>Every {{ .Interval }}</span>
+            <span>{{ .Timeout }} timeout</span>
+            <span>healthy after {{ .Rise }} {{ if eq .Rise 1 }}pass{{ else }}passes{{ end }}</span>
+            <span>unhealthy after {{ .Fall }} {{ if eq .Fall 1 }}failure{{ else }}failures{{ end }}</span>
+        </p>
+        {{ end }}
     </div>
     {{ end }}
 
@@ -515,7 +545,7 @@
         <thead><tr><th>Time</th><th>Check</th><th>Result</th><th>Run</th></tr></thead>
         <tbody>
         {{ range .Results }}
-        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}">
+        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}" data-check-name="{{ .Check }}" data-outcome="{{ if .OK }}ok{{ else }}{{ .StatusCode }} {{ .Error }}{{ end }}">
             <td class="mono"><time datetime="{{ template "iso" .At }}" data-clock>{{ .At.UTC.Format "15:04:05" }} UTC</time></td>
             <td>{{ template "swatch" .Color }} {{ .Check }}</td>
             <td class="result" {{ if .Error }}title="{{ .Error }}"{{ end }}>{{ if .OK }}✓ {{ .Latency }}{{ else }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ end }}</td>

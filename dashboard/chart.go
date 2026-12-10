@@ -264,11 +264,15 @@ func niceCeil(d time.Duration) time.Duration {
 	return d
 }
 
-// formatSpan formats a length of time briefly, e.g. "45s", "2m 10s", "5m" or "1h".
+// formatSpan formats a length of time briefly, e.g. "45s", "2m 10s", "5m", "1h" or "6d 23h".
 func formatSpan(d time.Duration) string {
 	d = max(0, d.Round(time.Second))
 	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
 	switch {
+	case d >= 48*time.Hour && h%24 == 0:
+		return fmt.Sprintf("%dd", h/24)
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%dd %dh", h/24, h%24)
 	case d < time.Minute:
 		return fmt.Sprintf("%ds", s)
 	case d < time.Hour && s == 0:

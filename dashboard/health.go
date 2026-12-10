@@ -20,8 +20,10 @@ type Cert struct {
 	Expires time.Time
 	// Level is "ok", "warn" (expires within 14 days) or "error" (within 7 days, or expired).
 	Level string
-	// Label is short, e.g. "cert 23d"; Title says when it expires.
+	// Label is short, e.g. "cert 23d"; Left says how long it is valid, e.g. "23 days" or "expired"; Title says
+	// when it expires.
 	Label string
+	Left  string
 	Title string
 }
 
@@ -32,10 +34,13 @@ func certFor(c state.Check, now time.Time) *Cert {
 	}
 	left := c.TLSNotAfter.Sub(now)
 	days := int(left.Hours() / 24)
-	cert := &Cert{Expires: c.TLSNotAfter, Level: "ok", Label: fmt.Sprintf("cert %dd", days)}
+	cert := &Cert{Expires: c.TLSNotAfter, Level: "ok", Label: fmt.Sprintf("cert %dd", days), Left: plural(days, "day")}
+	if days == 0 {
+		cert.Left = fmt.Sprintf("%d hours", int(left.Hours()))
+	}
 	switch {
 	case left <= 0:
-		cert.Level, cert.Label = "error", "cert expired"
+		cert.Level, cert.Label, cert.Left = "error", "cert expired", "expired"
 		cert.Title = "The certificate expired on " + c.TLSNotAfter.UTC().Format("2 Jan 2006 15:04 UTC")
 		return cert
 	case left < certErrorWithin:

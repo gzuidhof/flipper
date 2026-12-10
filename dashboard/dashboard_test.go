@@ -181,7 +181,7 @@ func TestBuildChart(t *testing.T) {
 func TestStreak(t *testing.T) {
 	t.Parallel()
 	failing := state.Check{State: "healthy", Fall: 1, FallThreshold: 3, History: []state.Sample{{OK: false}}}
-	assert.Equal(t, Streak{Text: "✕ 1/3", Level: "warn",
+	assert.Equal(t, Streak{Text: "✕ 1/3", Level: "warn", Caption: "failures before unhealthy",
 		Title: "1 of the 3 failures in a row needed to turn unhealthy"}, streakFor(failing))
 
 	down := state.Check{State: "unhealthy", Fall: 7, FallThreshold: 3, History: []state.Sample{{OK: false}}}
@@ -336,8 +336,8 @@ func TestRenderCharts(t *testing.T) {
 		ID: "g", DisplayName: "Group", HasResources: true, NotifyError: "webhook 500", NotifyErrorSince: now,
 		Servers: []state.Server{{ID: "1", Name: "server-1", Status: "healthy", Checks: []state.Check{{
 			ID: "health__ipv4", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv4", State: "healthy",
-			TLSNotAfter: now.Add(5 * 24 * time.Hour),
-			History:     []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy", Rise: 1}},
+			TLSNotAfter: now.Add(5 * 24 * time.Hour), LastRun: now, LastDuration: time.Millisecond, StatusCode: 200,
+			History: []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy", Rise: 1}},
 		}}}},
 	}
 	hist := func(_ state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
@@ -378,6 +378,10 @@ func TestRenderCharts(t *testing.T) {
 	assert.Contains(t, panel.String(), `class="large-chart"`)
 	assert.Contains(t, panel.String(), `data-chart-range="24h" aria-selected="true"`)
 	assert.Contains(t, panel.String(), `data-chart-range="7d"`)
+	// The check as a card: its state, tiles with the latest numbers, and its certificate.
+	assert.Contains(t, panel.String(), `<span class="check-pill">✓ healthy</span>`)
+	assert.Contains(t, panel.String(), `<span class="tile-value">✓ 1.0 ms</span>`)
+	assert.Contains(t, panel.String(), `<span class="tile-value">5 days</span>`)
 	assert.Contains(t, panel.String(), "per 15 minutes")
 	// The history starts one bucket into the 24 hours, so the chart does too.
 	assert.Contains(t, panel.String(), "23h 45m ago")
@@ -482,4 +486,20 @@ func TestActivityPage(t *testing.T) {
 
 	status, _ = get("/activity?before=nope")
 	assert.Equal(t, http.StatusBadRequest, status)
+}
+
+func TestFormatSpan(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[time.Duration]string{
+		45 * time.Second:               "45s",
+		130 * time.Second:              "2m 10s",
+		5 * time.Minute:                "5m",
+		time.Hour:                      "1h",
+		23*time.Hour + 59*time.Minute:  "23h 59m",
+		24 * time.Hour:                 "24h",
+		7 * 24 * time.Hour:             "7d",
+		166*time.Hour + 59*time.Minute: "6d 22h",
+	} {
+		assert.Equal(t, want, formatSpan(d), d.String())
+	}
 }
