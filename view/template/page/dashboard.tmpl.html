@@ -114,7 +114,7 @@
     <div class="plan-head">
         <span class="badge">{{ .Label }}</span>
         <span class="ev-group">{{ .GroupName }}</span>
-        <span class="muted small-text">{{ if .Started.IsZero }}not started{{ else }}{{ template "ago" .Started }}{{ with .Duration }}, took {{ . }}{{ end }}{{ end }}</span>
+        <span class="muted small-text">{{ if .Started.IsZero }}not started{{ else }}{{ with .Duration }}took {{ . }} · {{ end }}{{ template "ago" .Started }}{{ end }}</span>
         {{ with .ID }}<span class="plan-id mono muted" title="Plan {{ . }}">{{ substr 0 8 . }}</span>{{ template "copy" . }}{{ end }}
         {{ if .Diagram }}
         <button type="button" class="plan-toggle" data-toggle-plan aria-expanded="false">
@@ -186,10 +186,10 @@
     </div>
 
     <p class="meta">
-        Resources polled {{ template "ago" .LastPoll }}, every {{ .PollInterval }}
+        Polled every {{ .PollInterval }}, last {{ template "ago" .LastPoll }}
         · monitoring for {{ template "dur" .StartedAt }}
         {{ with .LastPlan }}
-        · last plan {{ template "ago" .Started }}{{ if .Error }} <strong class="text-error">failed</strong>{{ end }}
+        · last plan{{ if .Error }} <strong class="text-error">failed</strong>{{ end }} {{ template "ago" .Started }}
         {{ end }}
         {{ with .Availability }}
         · {{ template "availability" . }} of checks passed in the last {{ .Span }}
@@ -198,14 +198,16 @@
 
     {{ if .PollError }}
     <div class="callout lvl-warn">
-        <strong>Polling the provider is failing</strong> (since {{ template "ago" .PollErrorSince }}). Changes to servers and floating IPs are not picked up.
+        <strong>Polling the provider is failing</strong> <span class="muted">since {{ template "ago" .PollErrorSince }}</span><br>
+        Changes to servers and floating IPs are not picked up.
         <pre>{{ .PollError }}</pre>
     </div>
     {{ end }}
 
     {{ if .NotifyError }}
     <div class="callout lvl-warn">
-        <strong>Sending notifications is failing</strong> (since {{ template "ago" .NotifyErrorSince }}). Changes are not announced.
+        <strong>Sending notifications is failing</strong> <span class="muted">since {{ template "ago" .NotifyErrorSince }}</span><br>
+        Changes are not announced.
         <pre>{{ .NotifyError }}</pre>
     </div>
     {{ end }}
@@ -226,7 +228,7 @@
 
     {{ with .LastPlan }}{{ if .Error }}
     <div class="callout lvl-error">
-        <strong>The last plan failed</strong> ({{ template "ago" .Started }}).
+        <strong>The last plan failed</strong> <span class="muted">{{ template "ago" .Started }}</span>
         <pre>{{ .Error }}</pre>
     </div>
     {{ end }}{{ end }}

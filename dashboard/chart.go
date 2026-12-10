@@ -144,7 +144,7 @@ func buildChart(checks []CheckView, area chartArea, w chartWindow) *Chart {
 	yMax := niceCeil(max(maxLatency, time.Millisecond))
 	span := w.Until.Sub(w.Since)
 	chart.MaxLabel = formatLatency(yMax)
-	chart.SpanLabel = formatSpan(span)
+	chart.SpanLabel = formatSpan(roundSpan(span))
 
 	x := func(t time.Time) float64 {
 		f := min(1, max(0, float64(t.Sub(w.Since))/float64(span)))
@@ -162,7 +162,7 @@ func buildChart(checks []CheckView, area chartArea, w chartWindow) *Chart {
 	for i := range largeChartXTicks + 1 {
 		t := w.Since.Add(span * time.Duration(i) / largeChartXTicks)
 		label := "now"
-		if ago := w.Until.Sub(t); ago >= time.Second {
+		if ago := roundSpan(w.Until.Sub(t)); ago > 0 {
 			label = formatSpan(ago) + " ago"
 		}
 		chart.XTicks = append(chart.XTicks, ChartTick{Pos: x(t), Label: label})
@@ -262,6 +262,15 @@ func niceCeil(d time.Duration) time.Duration {
 		}
 	}
 	return d
+}
+
+// roundSpan rounds a length of time shown in a label that is rendered again on every update, so the label doesn't
+// change (and move what follows it) every second: to 10 seconds under a minute, else to the minute.
+func roundSpan(d time.Duration) time.Duration {
+	if d < time.Minute {
+		return d.Round(10 * time.Second)
+	}
+	return d.Round(time.Minute)
 }
 
 // formatSpan formats a length of time briefly, e.g. "45s", "2m 10s", "5m", "1h" or "6d 23h".

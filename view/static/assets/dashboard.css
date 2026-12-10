@@ -37,6 +37,13 @@
     font-size: 0.9rem;
     line-height: 1.45;
 }
+
+/* Numbers change while you look: digits of equal width, so text doesn't move when they change, and room for a few
+   more characters where text follows them. */
+.dash, .tip, .live { font-variant-numeric: tabular-nums; }
+.dash time[data-ago] { display: inline-block; min-width: 8ch; } /* "just now", "59s ago", "59m ago" */
+.dash time[data-ago="dur"] { min-width: 6ch; } /* "59s", "59m", "23h 59m" */
+.availability { display: inline-block; min-width: 5ch; } /* "99.9%" */
 .dash a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .dash a:hover { text-decoration-color: currentColor; }
 .dash h2 { font-size: 1.05rem; }
@@ -219,9 +226,9 @@
 .checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
 .checks td { padding: 0.3em 0; border-top: 1px solid var(--line); vertical-align: middle; }
 .check-name { display: flex; align-items: center; gap: 0.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.check-latency { width: 4.5em; padding-right: 0.6em !important; color: var(--lvl); text-align: right; }
-.check-streak { width: 3.6em; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; }
-.check-hist { width: 42%; }
+.check-latency { width: 7.5ch; padding-right: 0.6em !important; color: var(--lvl); text-align: right; } /* "999 ms" */
+.check-streak { width: 8ch; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; } /* "✕ 12/40", "✓ 999" */
+.check-hist { width: 30%; }
 .checks .check-error td { padding-top: 0; border-top: none; color: var(--error); overflow-wrap: anywhere; }
 
 /* Availability and certificates: only colored when they need attention. */
@@ -707,6 +714,6 @@ body.panel-open { overflow: hidden; }
 .run-toggle:hover { background: #fafafa; }
 .run-toggle:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
 .run-marker { width: 1em; color: var(--muted); }
-.run-result { color: var(--lvl); font-weight: 600; white-space: nowrap; }
+.run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; white-space: nowrap; } /* "✓ 999 passed" */
 .run-meta { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .results tr[hidden] { display: none; }
