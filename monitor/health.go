@@ -86,6 +86,13 @@ func (h *HealthKeeper) updateResourceChanges(
 	startServerChecker := func(ctx context.Context, server resource.Server) {
 		serverWithStatus := resource.NewWithStatus(server, resource.State{Status: resource.StatusUnknown})
 		serverChecker := checker.NewServerChecker(h.cfg.Checks, serverWithStatus)
+		if serverChecker.NumChecks() == 0 {
+			// Its status stays unknown, which defers plans for the group unless plans may apply with unknown status.
+			h.logger.WarnContext(ctx, "Server has no health checks for its IP addresses, its status stays unknown.",
+				slog.String("server_id", server.ID()),
+				slog.String("server_name", server.Name()),
+			)
+		}
 		ctx, cancel := context.WithCancel(ctx)
 		h.serverWatcherCancel[server.ID()] = cancel
 		h.state.Servers[server.ID()] = serverWithStatus
@@ -147,9 +154,17 @@ func (h *HealthKeeper) Start(
 			mostRecentUpdate := update.Result.LastUpdate()
 			serverID := update.Server.ID()
 
-			if h.state.Servers[serverID] == nil {
+			current := h.state.Servers[serverID]
+			if current == nil {
 				// Unlikely, but it's possible there could be updates buffered that have since been removed.
 				h.logger.WarnContext(ctx, "Server not found in state, skipping update.",
+					slog.String("server_id", serverID),
+				)
+				continue
+			}
+			if update.Server != &current.Resource {
+				// A server that was updated gets a new checker: updates of its old one may still be buffered.
+				h.logger.DebugContext(ctx, "Skipping update of a replaced server checker.",
 					slog.String("server_id", serverID),
 				)
 				continue
@@ -225,8 +240,9 @@ func (h *HealthKeeper) Start(
 				slog.String("unhealthy_floating_ips", fmt.Sprintf("%+v", h.state.UnhealthyFloatingIPs())),
 			)
 
+			// The plan is executed on another goroutine, while this one keeps updating the state: it gets a copy.
 			if !send(ctx, actionChan, HealthKeeperAction{
-				State:             h.state,
+				State:             h.state.Clone(),
 				Plan:              actionPlan,
 				ResourcesSequence: h.resourcesSequence,
 			}) {

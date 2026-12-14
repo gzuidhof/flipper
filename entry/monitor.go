@@ -73,6 +73,16 @@ func Monitor(ctx context.Context, configFilepath string) error {
 		monitorOpts = append(monitorOpts, monitor.WithHooks(dash.Hooks()))
 	}
 
+	// The server is set up before the monitor starts, so a mistake in its configuration stops flipper before it
+	// starts watching (and notifying).
+	var srv *server.Server
+	if cfg.Server.Enabled {
+		var setupErr error
+		if srv, setupErr = setupServer(cfg.Server, logger, dash); setupErr != nil {
+			return fmt.Errorf("failed to create server: %w", setupErr)
+		}
+	}
+
 	grp, ctx := errgroup.WithContext(ctx)
 	w, err := monitor.New(ctx, cfg, logger, notifier, monitorOpts...)
 	if err != nil {
@@ -86,14 +96,9 @@ func Monitor(ctx context.Context, configFilepath string) error {
 		return nil
 	})
 
-	if cfg.Server.Enabled {
-		server, setupErr := setupServer(cfg.Server, logger, dash)
-		if setupErr != nil {
-			return fmt.Errorf("failed to create server: %w", setupErr)
-		}
-
+	if srv != nil {
 		grp.Go(func() error {
-			if serveErr := server.ListenAndServe(ctx); serveErr != nil {
+			if serveErr := srv.ListenAndServe(ctx); serveErr != nil {
 				if errors.Is(serveErr, context.Canceled) {
 					return nil
 				}

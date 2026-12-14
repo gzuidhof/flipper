@@ -3,6 +3,7 @@ package plan
 import (
 	"cmp"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,6 +32,12 @@ func NewState(floatingIPs []resource.FloatingIP, servers []*resource.WithStatus[
 	}
 
 	return state
+}
+
+// Clone returns a copy of the state with its own maps, so it can be handed to another goroutine while this one
+// keeps changing. The servers are shared: their status is updated atomically.
+func (s State) Clone() State {
+	return State{FloatingIPs: maps.Clone(s.FloatingIPs), Servers: maps.Clone(s.Servers)}
 }
 
 // NewStateFromGroup creates a new state from a group of resources.

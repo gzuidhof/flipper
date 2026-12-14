@@ -66,8 +66,11 @@ func (NoopHooks) PlanExecuted(string, plan.Plan, time.Time, error) {}
 // Option is a functional option for the monitor.
 type Option func(m *Monitor)
 
-// WithHooks sets the hooks that are called as the monitor does its work.
+// WithHooks sets the hooks that are called as the monitor does its work. Nil means no hooks.
 func WithHooks(h Hooks) Option {
+	if h == nil {
+		h = NoopHooks{}
+	}
 	return func(m *Monitor) {
 		for _, g := range m.groups {
 			g.setHooks(h)

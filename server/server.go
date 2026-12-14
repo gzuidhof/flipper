@@ -152,6 +152,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 		//nolint:contextcheck // Using a non-inherited context is intentional.
 		if err := server.Shutdown(shutdownCtx); err != nil {
+			// Connections that didn't finish in time (like a page's live updates that stopped reading) are closed.
+			_ = server.Close()
 			return fmt.Errorf("failed to shutdown server: %w", err)
 		}
 		return nil

@@ -15,6 +15,7 @@ type Server struct {
 	server *resource.WithStatus[resource.Server]
 
 	multichecker *StatefulMulti[check.HTTPCheckResult]
+	numChecks    int
 }
 
 // ServerCheckUpdate is an update to a server's health check.
@@ -62,7 +63,14 @@ func NewServerChecker(
 	}
 
 	checker.multichecker = NewStatefulMultiCheck(checks)
+	checker.numChecks = len(checks)
 	return checker
+}
+
+// NumChecks returns the number of checks run for the server: one per configured check and IP version the server
+// has an address for.
+func (c *Server) NumChecks() int {
+	return c.numChecks
 }
 
 // Start periodic checks of the server's health, changing the server's status accordingly.
