@@ -70,7 +70,7 @@
             // left out (data-omitted): it only has the view the page shows.
             if (from.hasAttribute("data-preserve") || (to.nodeType === Node.ELEMENT_NODE && to.hasAttribute("data-omitted"))) return;
             morphAttributes(from, to);
-            // Result strips (data-draw) are drawn by the script, see drawStrips.
+            // Parts of the charts (data-draw) are drawn by the script, see drawStrips.
             if (!from.hasAttribute("data-draw")) morphChildren(from, to);
         } else if (from.nodeValue !== to.nodeValue) {
             from.nodeValue = to.nodeValue;
@@ -127,22 +127,54 @@
         morphChildren(parent, tpl.content);
     };
 
-    // Result strips are drawn from the check's results in the page (see ResultsData) instead of being sent with
-    // every live update: bars for all results, or bubbles for the most recent ones. They are morphed like a live
-    // update, so a new result is added without restarting the animations of the others.
+    // Parts of the charts are drawn from data in the page (as JSON) instead of being sent with every live update as
+    // elements, which take several times the bytes: the result strips of the checks (see ResultsData), as bars for
+    // all results or bubbles for the most recent ones, and the points of the latency charts (see ChartPointsData).
+    // They are morphed like a live update, so a new result or point is added without restarting the animations of
+    // the others.
+    const jsonIn = (root, attr, key, cache) => {
+        const id = attr + " " + key;
+        if (!cache.has(id)) {
+            const script = root.querySelector("script[" + attr + '="' + CSS.escape(key) + '"]');
+            let data = null;
+            try { data = script && JSON.parse(script.textContent); } catch { /* Drawn empty. */ }
+            cache.set(id, data);
+        }
+        return cache.get(id);
+    };
+    const diamond = (d) => "M0 -" + d + "L" + d + " 0 0 " + d + "-" + d + " 0Z";
+    const drawInto = (el, html, svg) => {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = svg ? "<svg>" + html + "</svg>" : html;
+        morphChildren(el, svg ? tpl.content.firstChild : tpl.content);
+    };
     const drawStrips = (root) => {
-        const parsed = new Map();
+        const cache = new Map();
         for (const el of root.querySelectorAll("[data-draw]")) {
+            const kind = el.dataset.draw;
+            if (kind === "points" || kind === "mini") {
+                const host = el.closest("[data-points]");
+                const data = host && jsonIn(root, "data-points-for", host.dataset.points, cache);
+                const points = data?.p || [];
+                if (kind === "points") {
+                    const { r, d, color } = el.dataset;
+                    drawInto(el, points.map(([start, , failures, , , x, y], i) =>
+                        (y === null ? "" : '<circle class="g-chart-pt" data-key="p-' + start + '" cx="' + x + '" cy="' + y
+                            + '" r="' + r + '" fill="' + color + '" data-tip data-b="' + i + '"></circle>')
+                        + (failures ? '<path class="g-chart-fail" data-key="f-' + start + '" transform="translate(' + x + " "
+                            + data.f + ')" d="' + diamond(d) + '" data-tip data-b="' + i + '"></path>' : "")).join(""), true);
+                } else {
+                    // Placed by percentage, so the stretching of the mini chart doesn't distort them.
+                    const width = Number(el.dataset.width);
+                    drawInto(el, points.filter((p) => p[2]).map(([start, , , , , x]) =>
+                        '<svg class="mini-fail" data-key="f-' + start + '" x="' + (x / width * 100).toFixed(2)
+                        + '%" y="5" width="1" height="1" overflow="visible"><path d="' + diamond(3.5) + '"></path></svg>').join(""), true);
+                }
+                continue;
+            }
             const host = el.closest("[data-results]");
             if (!host) continue;
-            const key = host.dataset.results;
-            if (!parsed.has(key)) {
-                const script = root.querySelector('script[data-results-for="' + CSS.escape(key) + '"]');
-                let data = null;
-                try { data = script && JSON.parse(script.textContent); } catch { /* Drawn empty. */ }
-                parsed.set(key, data);
-            }
-            const results = parsed.get(key)?.r || [];
+            const results = jsonIn(root, "data-results-for", host.dataset.results, cache)?.r || [];
             const seen = new Map();
             const resultKey = (r) => {
                 const k = "r-" + r[0];
@@ -150,18 +182,15 @@
                 seen.set(k, n + 1);
                 return n ? k + "-" + n : k;
             };
-            const tpl = document.createElement("template");
-            if (el.dataset.draw === "bars") {
-                tpl.innerHTML = results.map((r, i) =>
-                    '<i class="' + (r[1] ? "ok" : "bad") + '" data-key="' + resultKey(r) + '" data-tip data-i="' + i + '"></i>').join("");
-                morphChildren(el, tpl.content);
+            if (kind === "bars") {
+                drawInto(el, results.map((r, i) =>
+                    '<i class="' + (r[1] ? "ok" : "bad") + '" data-key="' + resultKey(r) + '" data-tip data-i="' + i + '"></i>').join(""), false);
             } else {
                 const step = Number(el.dataset.step), first = Math.max(0, results.length - Number(el.dataset.max));
                 const shown = results.slice(first);
-                tpl.innerHTML = "<svg>" + shown.map((r, j) =>
+                drawInto(el, shown.map((r, j) =>
                     '<circle class="g-bubble' + (r[1] ? "" : " g-bubble-bad") + '" cx="' + -(shown.length - 1 - j) * step
-                    + '" r="' + el.dataset.r + '" data-key="' + resultKey(r) + '" data-tip data-i="' + (first + j) + '"></circle>').join("") + "</svg>";
-                morphChildren(el, tpl.content.firstChild);
+                    + '" r="' + el.dataset.r + '" data-key="' + resultKey(r) + '" data-tip data-i="' + (first + j) + '"></circle>').join(""), true);
             }
         }
     };
@@ -688,7 +717,7 @@
     };
 
     const refresh = () => {
-        drawStrips(target); localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
+        roots.forEach(drawStrips); localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
         applyGraphFocus(); applyMarks(); applyTabStatus(); applyActivityFilter(); applyGroupCollapse(); placeGraphCopies();
         applySimToggles();
     };
@@ -743,6 +772,17 @@
         return { at: new Date(ms), ok, latency, code, state, rise, fall, error: error >= 0 ? data.e[error] : "",
             riseThreshold: data.rt, fallThreshold: data.ft };
     };
+    // The points of a chart are in the page as JSON, and carry their index into them. See ChartPointsData.
+    const bucketOf = (el) => {
+        const host = el.closest("[data-points]");
+        if (!host) return null;
+        const root = el.closest("#panel-body") || target;
+        const data = jsonIn(root, "data-points-for", host.dataset.points, new Map());
+        const p = data?.p[Number(el.dataset.b)];
+        if (!p) return null;
+        const [start, count, failures, avg, max] = p;
+        return { at: new Date(start * 1000), to: new Date((start + data.s) * 1000), count, failures, avg, max };
+    };
     // How a result counts towards the check changing state; the same as sampleStreak in Go.
     const streakOf = (r) => {
         if (r.ok) {
@@ -757,10 +797,11 @@
     const showTip = (el) => {
         const d = el.dataset;
         // Chart points and hours of the uptime strip summarize many results; bars and bubbles are a single one.
-        const summary = d.kind === "bucket" || d.kind === "uptime";
-        const result = summary ? null : resultOf(el);
-        if (!summary && !result) { hideTip(); return; }
-        const at = result ? result.at : new Date(d.at);
+        const bucket = "b" in d ? bucketOf(el) : null;
+        const uptime = d.kind === "uptime";
+        const result = bucket || uptime ? null : resultOf(el);
+        if (!bucket && !uptime && !result) { hideTip(); return; }
+        const at = result ? result.at : bucket ? bucket.at : new Date(d.at);
         const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
         tip.replaceChildren();
         const name = el.closest("[data-tip-name]");
@@ -770,15 +811,14 @@
             tip.dataset.ok = String(el.classList.contains("lvl-ok") || el.classList.contains("lvl-unknown"));
             tipLine("tip-time", fmtDay(at) + " " + fmtHM(at) + "–" + fmtHM(new Date(d.to)));
             tipLine("tip-result", d.title);
-        } else if (d.kind === "bucket") {
+        } else if (bucket) {
             // A chart point: the results of a period of time.
-            const failures = Number(d.failures);
-            const passed = Number(d.count) - failures;
+            const { count, failures } = bucket;
             tip.dataset.ok = String(failures === 0);
-            tipLine("tip-time", fmtHM(at) + "–" + fmtHM(new Date(d.to)) + " · " + fmtDur(ago) + " ago");
-            tipLine("tip-result", d.count + (d.count === "1" ? " result" : " results")
+            tipLine("tip-time", fmtHM(at) + "–" + fmtHM(bucket.to) + " · " + fmtDur(ago) + " ago");
+            tipLine("tip-result", count + (count === 1 ? " result" : " results")
                 + (failures ? ", " + failures + " failed" : ", all passed"));
-            if (passed) tipLine("tip-streak", "Average " + d.avg + ", max " + d.max);
+            if (count > failures) tipLine("tip-streak", "Average " + bucket.avg + ", max " + bucket.max);
         } else {
             // A single result.
             tip.dataset.ok = String(result.ok);
@@ -873,11 +913,11 @@
     let drawChart = false;
     let drawTimer = 0;
     const drawIn = () => {
-        panelBody.removeAttribute("data-draw");
+        panelBody.removeAttribute("data-draw-in");
         void panelBody.offsetWidth;
-        panelBody.setAttribute("data-draw", "");
+        panelBody.setAttribute("data-draw-in", "");
         clearTimeout(drawTimer);
-        drawTimer = setTimeout(() => panelBody.removeAttribute("data-draw"), 800);
+        drawTimer = setTimeout(() => panelBody.removeAttribute("data-draw-in"), 800);
     };
     const loadPanel = async () => {
         if (!openServer) return;

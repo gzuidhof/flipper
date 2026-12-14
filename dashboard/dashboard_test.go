@@ -401,11 +401,28 @@ func TestRenderCharts(t *testing.T) {
 	var page bytes.Buffer
 	require.NoError(t, template.Page[PageData](engine, "dashboard").ExecuteTemplate(&page,
 		buildPage([]state.Group{g}, nil, hist, now)))
-	assert.Contains(t, page.String(), `class="g-chart-pt"`)   // Graph node chart.
-	assert.Contains(t, page.String(), `class="g-chart-fail"`) // Its failure diamond.
-	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
-	assert.Contains(t, page.String(), `data-kind="bucket" data-at=`)
-	assert.Contains(t, page.String(), `data-count="4" data-failures="1" data-avg="2.0 ms" data-max="3.0 ms"`)
+	// The points of the charts are drawn by the script from JSON in the page, which also has their tooltips: in the
+	// graph node chart, and the failures in the list's mini chart.
+	assert.Contains(t, page.String(), `<g data-tip-name="Health v4 · server-1" data-points="graph:g/1/health__ipv4">`)
+	assert.Contains(t, page.String(), `<g data-draw="points" data-r="1.8" data-d="3.2" data-color="#2563eb"></g>`)
+	assert.Contains(t, page.String(), `<g data-points="mini:g/1/health__ipv4"><g data-draw="mini" data-width="300"></g></g>`)
+	assert.NotContains(t, page.String(), `class="g-chart-pt"`)
+	for _, kind := range []string{"graph", "mini"} {
+		_, after, found := strings.Cut(page.String(), `<script type="application/json" data-points-for="`+kind+`:g/1/health__ipv4">`)
+		require.True(t, found, kind)
+		text, _, _ := strings.Cut(after, "</script>")
+		var points struct {
+			S int     `json:"s"`
+			F float64 `json:"f"`
+			P [][]any `json:"p"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(text), &points), text)
+		assert.Equal(t, int(smallChartSize/time.Second), points.S)
+		require.Len(t, points.P, 2, kind)
+		// Start, results, failures, average and max latency, x, and y on the line.
+		assert.Equal(t, []any{float64(4), float64(1), "2.0 ms", "3.0 ms"}, points.P[0][1:5], kind)
+		assert.NotNil(t, points.P[0][6], kind)
+	}
 	// The bars and bubbles are drawn by the script from the check's results, which are in the page once as JSON.
 	assert.Contains(t, page.String(), `<span class="hist" data-key="hist-g/1/health__ipv4" data-tip-name="Health v4 · server-1" data-results="g/1/health__ipv4" data-draw="bars"></span>`)
 	assert.Contains(t, page.String(), `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(366 56)" data-draw="bubbles" data-step="7" data-max="20" data-r="2.5"></g>`)
@@ -427,6 +444,8 @@ func TestRenderCharts(t *testing.T) {
 	var panel bytes.Buffer
 	require.NoError(t, template.Page[ServerDetail](engine, "dashboard").ExecuteBlock(&panel, "server_detail", detail))
 	assert.Contains(t, panel.String(), `class="large-chart"`)
+	assert.Contains(t, panel.String(), `<g data-tip-name="Health v4 · server-1" data-points="large:g/1/health__ipv4">`)
+	assert.Contains(t, panel.String(), `<script type="application/json" data-points-for="large:g/1/health__ipv4">`)
 	assert.Contains(t, panel.String(), `data-chart-range="24h" aria-selected="true"`)
 	assert.Contains(t, panel.String(), `data-chart-range="7d"`)
 	// The check as a card: its state, tiles with the latest numbers, and its certificate.

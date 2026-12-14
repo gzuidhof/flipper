@@ -930,14 +930,14 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 /* The large chart draws in from the left when the panel opens or its range changes, and dims while a range loads. */
 .large-chart { transition: opacity 200ms ease; }
 #panel-body[data-loading] .large-chart { opacity: 0.45; }
-#panel-body[data-draw] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+#panel-body[data-draw-in] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
 @keyframes chart-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 
 @media (prefers-reduced-motion: reduce) {
     .g-edge, .g-node, .large-chart { transition: none; }
     .server.glow, .g-server.glow .g-box, .stats strong.bump { animation: none; }
     .event.fresh { animation: event-tint 3s ease-out; }
-    #panel-body[data-draw] .large-chart g[data-tip-name] { animation: none; }
+    #panel-body[data-draw-in] .large-chart g[data-tip-name] { animation: none; }
 }
 
 /* ---- Lost connection: the data shown may be out of date ---- */
