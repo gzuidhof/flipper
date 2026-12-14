@@ -214,6 +214,41 @@ func TestCheckHistory(t *testing.T) {
 	assert.Empty(t, none)
 }
 
+// TestCheckHistoryLive checks that the most recent results are also kept in buckets of LiveBucketSize, for
+// LiveRetention.
+func TestCheckHistoryLive(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := NewMemoryStore(0)
+	key := CheckKey{GroupID: "g", ServerID: "1", CheckID: "health__ipv4"}
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// Half an hour of results every 5 seconds: two per live bucket.
+	var last time.Time
+	for i := range 360 {
+		last = start.Add(time.Duration(i) * 5 * time.Second)
+		require.NoError(t, s.AddCheckResult(ctx, key, last, i%2 == 0, time.Millisecond))
+	}
+
+	live, err := s.CheckHistory(ctx, key, start, LiveBucketSize)
+	require.NoError(t, err)
+	// Only the last LiveRetention is kept in live buckets.
+	require.Len(t, live, int(LiveRetention/LiveBucketSize))
+	assert.Equal(t, last.Truncate(LiveBucketSize), live[len(live)-1].Start)
+	assert.Equal(t, Bucket{Start: live[0].Start, Count: 2, Failures: 1, Sum: time.Millisecond, Max: time.Millisecond}, live[0])
+
+	// Merged into bigger live buckets, from since.
+	merged, err := s.CheckHistory(ctx, key, last.Truncate(30*time.Second), 30*time.Second)
+	require.NoError(t, err)
+	require.Len(t, merged, 1)
+	assert.Equal(t, 6, merged[0].Count)
+
+	// Minute buckets still go back to the start.
+	minutes, err := s.CheckHistory(ctx, key, start, BucketSize)
+	require.NoError(t, err)
+	assert.Len(t, minutes, 30)
+}
+
 func TestCheckHistoryRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

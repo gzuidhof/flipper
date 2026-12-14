@@ -42,10 +42,11 @@ type chartWindow struct {
 	Size         time.Duration
 }
 
-// The window of the small charts: the last hour, by the minute. The detail panel can show more.
+// The window of the small charts: the last 15 minutes, by 10 seconds, so they keep up with the checks as they
+// happen. The detail panel can show more.
 const (
-	smallChartSpan = time.Hour
-	smallChartSize = state.BucketSize
+	smallChartSpan = 15 * time.Minute
+	smallChartSize = state.LiveBucketSize
 )
 
 // chartRange is a period the detail panel can show, with the size of its buckets.
@@ -61,6 +62,7 @@ type chartRange struct {
 //
 //nolint:gochecknoglobals // Constant.
 var chartRanges = []chartRange{
+	{"15m", smallChartSpan, smallChartSize, "per 10 seconds"},
 	{"1h", time.Hour, time.Minute, "per minute"},
 	{"6h", 6 * time.Hour, 5 * time.Minute, "per 5 minutes"},
 	{"24h", 24 * time.Hour, 15 * time.Minute, "per 15 minutes"},

@@ -223,7 +223,7 @@ func TestServerDetail(t *testing.T) {
 	assert.Contains(t, body, "10.0.0.2")
 	assert.Contains(t, body, "Moving away from this server")
 	assert.NotContains(t, body, "<html")
-	assert.Contains(t, body, "No results in the last 1h")
+	assert.Contains(t, body, "No results in the last 15m")
 
 	_, body = get("group=g&server=2&range=6h")
 	assert.Contains(t, body, `data-chart-range="6h" aria-selected="true"`)
@@ -372,7 +372,7 @@ func TestRenderCharts(t *testing.T) {
 	assert.Contains(t, page.String(), "Sending notifications is failing")
 	assert.Contains(t, page.String(), `title="5 of 6 checks passed">83.3%</strong> of checks passed in the last`)
 
-	detail, ok := buildServerDetail(g, "1", hist, chartRanges[2], now)
+	detail, ok := buildServerDetail(g, "1", hist, chartRangeByName("24h"), now)
 	require.True(t, ok)
 	var panel bytes.Buffer
 	require.NoError(t, template.Page[ServerDetail](engine, "dashboard").ExecuteBlock(&panel, "server_detail", detail))

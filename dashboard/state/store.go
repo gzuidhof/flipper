@@ -28,10 +28,12 @@ type Store interface {
 	Events(ctx context.Context, before uint64, limit int) ([]Event, error)
 
 	// AddCheckResult adds a check result to the history of a check. Results of a check arrive in order. The
-	// history is kept in buckets of BucketSize for FineRetention, then of CoarseBucketSize up to HistoryRetention.
+	// history is kept in buckets of BucketSize for FineRetention, then of CoarseBucketSize up to HistoryRetention,
+	// and the last LiveRetention also in buckets of LiveBucketSize.
 	AddCheckResult(ctx context.Context, key CheckKey, at time.Time, ok bool, d time.Duration) error
 	// CheckHistory returns the history of a check from since, merged into buckets of size (a multiple of
-	// BucketSize), oldest first. Buckets without results are left out.
+	// LiveBucketSize, or of BucketSize from BucketSize), oldest first. Buckets without results are left out.
+	// Buckets smaller than BucketSize only go back LiveRetention.
 	CheckHistory(ctx context.Context, key CheckKey, since time.Time, size time.Duration) ([]Bucket, error)
 }
 

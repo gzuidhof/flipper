@@ -7,12 +7,15 @@ import (
 )
 
 // Check results are kept in buckets of BucketSize for FineRetention, then in buckets of CoarseBucketSize up to
-// HistoryRetention.
+// HistoryRetention. The most recent ones are also kept in buckets of LiveBucketSize for LiveRetention, for charts
+// that follow what happens right now.
 const (
 	BucketSize       = time.Minute
 	FineRetention    = 24 * time.Hour
 	CoarseBucketSize = 15 * time.Minute
 	HistoryRetention = 7 * 24 * time.Hour
+	LiveBucketSize   = 10 * time.Second
+	LiveRetention    = 20 * time.Minute
 )
 
 // checkHistory is the history of a check in a MemoryStore.
@@ -21,6 +24,9 @@ type checkHistory struct {
 	coarse []Bucket
 	// fine are buckets of BucketSize of the last FineRetention, oldest first.
 	fine []Bucket
+	// live are buckets of LiveBucketSize of the last LiveRetention, oldest first. They hold the same results as
+	// the newest fine buckets, in smaller periods.
+	live []Bucket
 }
 
 // newest returns the start of the newest bucket, zero if there is none.
@@ -99,18 +105,11 @@ func (s *MemoryStore) AddCheckResult(_ context.Context, key CheckKey, at time.Ti
 		h = &checkHistory{}
 		s.history[key] = h
 	}
-	switch n := len(h.fine); {
-	case n > 0 && !start.After(h.fine[n-1].Start):
-		// The current bucket, or (if results arrive slightly out of order) an earlier one.
-		i := n - 1
-		for i > 0 && h.fine[i].Start.After(start) {
-			i--
-		}
-		h.fine[i].add(ok, d)
-	default:
-		b := Bucket{Start: start}
-		b.add(ok, d)
-		h.fine = append(h.fine, b)
+	h.fine = addResult(h.fine, start, ok, d)
+	h.live = addResult(h.live, at.Truncate(LiveBucketSize), ok, d)
+	liveCutoff := at.Add(-LiveRetention)
+	if i := slices.IndexFunc(h.live, func(b Bucket) bool { return b.Start.After(liveCutoff) }); i > 0 {
+		h.live = slices.Delete(h.live, 0, i)
 	}
 
 	// Minute buckets older than FineRetention are merged into coarse buckets. Results arrive in order, so the
@@ -149,11 +148,29 @@ func (s *MemoryStore) AddCheckResult(_ context.Context, key CheckKey, at time.Ti
 	return nil
 }
 
+// addResult adds a result to the bucket starting at start, or a new bucket at the end, and returns the buckets.
+func addResult(buckets []Bucket, start time.Time, ok bool, d time.Duration) []Bucket {
+	n := len(buckets)
+	if n == 0 || start.After(buckets[n-1].Start) {
+		b := Bucket{Start: start}
+		b.add(ok, d)
+		return append(buckets, b)
+	}
+	// The current bucket, or (if results arrive slightly out of order) an earlier one.
+	i := n - 1
+	for i > 0 && buckets[i].Start.After(start) {
+		i--
+	}
+	buckets[i].add(ok, d)
+	return buckets
+}
+
 // CheckHistory returns the history of a check from since, merged into buckets of size (a multiple of
-// BucketSize), oldest first. Buckets without results are left out. History older than FineRetention is only kept
+// LiveBucketSize, or of BucketSize from BucketSize), oldest first. Buckets without results are left out. History
+// in buckets smaller than BucketSize only goes back LiveRetention. History older than FineRetention is only kept
 // in buckets of CoarseBucketSize, so it comes back in buckets of at least that size.
 func (s *MemoryStore) CheckHistory(_ context.Context, key CheckKey, since time.Time, size time.Duration) ([]Bucket, error) {
-	size = max(size, BucketSize)
+	size = max(size, LiveBucketSize)
 
 	s.historyMu.RLock()
 	defer s.historyMu.RUnlock()
@@ -175,6 +192,12 @@ func (s *MemoryStore) CheckHistory(_ context.Context, key CheckKey, since time.T
 		}
 		b.Start = start
 		out = append(out, b)
+	}
+	if size < BucketSize {
+		for _, b := range h.live {
+			add(b, LiveBucketSize)
+		}
+		return out, nil
 	}
 	for _, b := range h.coarse {
 		add(b, CoarseBucketSize)

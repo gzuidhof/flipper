@@ -601,7 +601,7 @@
 
     // Detail panel of a server. Its content is fetched when it opens, and again on every live update.
     let openServer = null;
-    let chartRange = storage.get("flipper.chartRange") || "1h";
+    let chartRange = storage.get("flipper.chartRange") || "15m";
     let opener = null;
     let loading = false;
     let reloadPanel = false;
