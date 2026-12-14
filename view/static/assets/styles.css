@@ -1,3 +1,39 @@
+/* Colors. The theme is light, or dark when the page sets data-theme="dark" on the root (see the base layout). */
+:root {
+    color-scheme: light;
+    --bg: #fff;          /* Page, cards and boxes. */
+    --surface: #fafafa;  /* Subtle backgrounds: switches, diagrams, unassigned boxes. */
+    --surface-2: #f4f4f5;/* Hover backgrounds. */
+    --ink: #000;         /* The strongest text, hovers and focus rings. */
+    --fg: #18181b;       /* Headings and values. */
+    --text: #333;
+    --text-2: #3f3f46;
+    --muted: #71717a;
+    --faint: #a1a1aa;
+    --faint-2: #d4d4d8;
+    --line: #e4e4e7;
+    --shadow: rgba(0, 0, 0, 0.12);
+    --backdrop: rgba(24, 24, 27, 0.28);
+    --highlight: #fde68a;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #18181b;
+    --surface: #1f1f23;
+    --surface-2: #27272a;
+    --ink: #fff;
+    --fg: #f4f4f5;
+    --text: #d4d4d8;
+    --text-2: #c4c4cc;
+    --muted: #a1a1aa;
+    --faint: #71717a;
+    --faint-2: #3f3f46;
+    --line: #2e2e33;
+    --shadow: rgba(0, 0, 0, 0.5);
+    --backdrop: rgba(0, 0, 0, 0.5);
+    --highlight: #713f12;
+}
+
 * {
     margin: 0;
     padding: 0;
@@ -6,7 +42,7 @@
 
 a {
     text-decoration: none;
-    color: #000;
+    color: var(--ink);
 }
 
 a:hover {
@@ -21,9 +57,9 @@ body {
     display: flex;
     flex-direction: column;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    background-color: #fff;
+    background-color: var(--bg);
     min-height: 100vh;
-    color: #333;
+    color: var(--text);
 }
 
 .mt-1 {
@@ -68,8 +104,8 @@ header {
     padding: 0.65em max(1em, calc((100% - 1200px) / 2 + 1em));
     min-height: 54px;
     width: 100%;
-    background-color: #fff;
-    border-bottom: 1px solid #e4e4e7;
+    background-color: var(--bg);
+    border-bottom: 1px solid var(--line);
 }
 
 header a, header a:hover {
@@ -80,13 +116,48 @@ header .brand {
     display: inline-flex;
     align-items: center;
     gap: 0.5em;
-    color: #000;
+    color: var(--ink);
 }
 
 header .brand-logo {
     width: 22px;
     height: 22px;
 }
+
+/* The logo is black: white in the dark theme. */
+:root[data-theme="dark"] header .brand-logo {
+    filter: invert(1);
+}
+
+/* The theme button shows the icon of the current pick: automatic, light or dark. */
+.theme-toggle {
+    display: inline-grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+}
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.theme-toggle svg {
+    display: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.theme-toggle .fill { fill: currentColor; stroke: none; }
+:root:not([data-theme-pref]) .theme-toggle .theme-auto,
+:root[data-theme-pref="auto"] .theme-toggle .theme-auto,
+:root[data-theme-pref="light"] .theme-toggle .theme-light,
+:root[data-theme-pref="dark"] .theme-toggle .theme-dark { display: block; }
 
 header h1 {
     font-size: 1.05rem;
@@ -142,4 +213,9 @@ footer .logo {
 
 footer .logo:hover {
     filter: brightness(75%);
+}
+
+/* The theme button sits with the header controls. */
+header .header-extra + .theme-toggle {
+    margin-left: -0.75em;
 }

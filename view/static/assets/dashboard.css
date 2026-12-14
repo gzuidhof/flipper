@@ -11,8 +11,6 @@
     --error-bg: #fef2f2;
     --unknown: #6b7280;
     --unknown-bg: #f4f4f5;
-    --line: #e4e4e7;
-    --muted: #71717a;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --clock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.5V8l2.5 1.5'/%3E%3C/svg%3E");
     --lock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.5'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E");
@@ -21,6 +19,18 @@
     /* The color of the current element's level, set by the .lvl-* classes below. */
     --lvl: var(--unknown);
     --lvl-bg: var(--unknown-bg);
+}
+
+/* Status colors in the dark theme; the neutral colors are in styles.css. */
+:root[data-theme="dark"] {
+    --ok: #4ade80;
+    --ok-bg: #11291b;
+    --warn: #fbbf24;
+    --warn-bg: #2b2210;
+    --error: #f87171;
+    --error-bg: #301719;
+    --unknown: #a1a1aa;
+    --unknown-bg: #27272a;
 }
 
 /* Levels: health statuses map to ok, error and unknown, event levels to info, success, warning and error. */
@@ -80,13 +90,13 @@
     color: var(--muted);
     font-size: 0.72rem;
 }
-.tag-strong { color: #000; border-color: #000; }
+.tag-strong { color: var(--ink); border-color: var(--ink); }
 .link-button {
     margin-top: 0.6em;
     padding: 0;
     border: none;
     background: none;
-    color: #000;
+    color: var(--ink);
     font: inherit;
     font-size: 0.8rem;
     text-decoration: underline;
@@ -104,7 +114,7 @@
     padding: 0 0.65em;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: #fafafa;
+    background: var(--surface);
     color: var(--muted);
     font-size: 0.78rem;
     font-weight: 500;
@@ -116,12 +126,12 @@
 .live[data-state="off"] { color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 28%, transparent); }
 .live[data-state="off"] .live-dot { background: var(--warn); }
 @keyframes live-pulse {
-    0% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0.45); }
-    70% { box-shadow: 0 0 0 0.45em rgba(21, 128, 61, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0); }
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); }
+    70% { box-shadow: 0 0 0 0.45em color-mix(in srgb, var(--ok) 0%, transparent); }
+    100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 0%, transparent); }
 }
 
-.mode { display: inline-flex; height: 1.9rem; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+.mode { display: inline-flex; height: 1.9rem; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .mode button {
     padding: 0 0.7em;
     border: none;
@@ -133,9 +143,9 @@
     font-weight: 500;
     cursor: pointer;
 }
-.mode button:hover { color: #000; }
-.mode button[aria-pressed="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.mode button:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
+.mode button:hover { color: var(--ink); }
+.mode button[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.mode button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 /* ---- Page: overview, group cards and notices ---- */
 
@@ -154,7 +164,7 @@
 .overall h2 { font-size: 1rem; font-weight: 600; }
 .overview.lvl-error .overall h2, .overview.lvl-warn .overall h2 { color: var(--lvl); }
 .stats { display: flex; flex-wrap: wrap; gap: 0.25em 1.25em; list-style: none; color: var(--muted); font-size: 0.85rem; }
-.stats strong { color: #18181b; font-variant-numeric: tabular-nums; }
+.stats strong { color: var(--fg); font-variant-numeric: tabular-nums; }
 .stats .lvl-warn strong { color: var(--warn); }
 
 .card {
@@ -162,7 +172,7 @@
     padding: 1.1em 1.25em;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: #fff;
+    background: var(--bg);
 }
 .group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; }
 .group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.6em; }
@@ -217,7 +227,7 @@
     gap: 0.4em;
     padding: 0.15em 0.55em;
     border-radius: 4px;
-    background: #f4f4f5;
+    background: var(--surface-2);
     font-size: 0.8rem;
 }
 .chip .mono { color: var(--muted); font-size: 0.75rem; }
@@ -238,7 +248,7 @@
 .chip-ip { display: inline-flex; align-items: baseline; white-space: nowrap; }
 
 /* Availability and certificates: only colored when they need attention. */
-.availability { color: #18181b; font-weight: 600; }
+.availability { color: var(--fg); font-weight: 600; }
 .availability.lvl-warn, .availability.lvl-error { color: var(--lvl); }
 .cert-text.lvl-warn, .cert-text.lvl-error { color: var(--lvl); font-weight: 600; }
 
@@ -246,7 +256,7 @@
 .hist { display: flex; justify-content: flex-end; gap: 1px; height: 1.1em; }
 .hist i { flex: 0 1 4px; min-width: 2px; border-radius: 1px; background: var(--ok); opacity: 0.75; }
 .hist i.bad { background: var(--error); opacity: 1; }
-.hist i:hover { opacity: 1; outline: 1px solid #000; }
+.hist i:hover { opacity: 1; outline: 1px solid var(--ink); }
 
 /* The mini latency chart, which opens the detail panel. */
 .mini-chart {
@@ -255,22 +265,22 @@
     padding: 0.4em 0.5em 0.3em;
     border: 1px solid var(--line);
     border-radius: 5px;
-    background: #fff;
+    background: var(--bg);
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
 }
-.mini-chart:hover { border-color: #a1a1aa; }
-.mini-chart:hover .mini-chart-more { color: #000; }
-.mini-chart:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.mini-chart:hover { border-color: var(--faint); }
+.mini-chart:hover .mini-chart-more { color: var(--ink); }
+.mini-chart:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .mini-chart-head { display: flex; justify-content: space-between; gap: 1em; color: var(--muted); font-size: 0.72rem; }
 .mini-svg { display: block; width: 100%; height: 34px; margin-top: 0.2em; overflow: visible; }
 /* The mini chart is stretched to its card, so strokes must not scale with it. */
 .mini-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .mini-axis { stroke: var(--line); vector-effect: non-scaling-stroke; }
 .mini-fail { overflow: visible; }
-.mini-fail path { fill: var(--error); stroke: #fff; stroke-width: 1; }
+.mini-fail path { fill: var(--error); stroke: var(--bg); stroke-width: 1; }
 
 /* ---- Graph view ---- */
 
@@ -281,27 +291,27 @@
 .g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
 .g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
 /* The thin, faint line to a floating IP's default target, while it points elsewhere. */
-.g-edge.g-default { stroke: #a1a1aa; stroke-width: 1; opacity: 0.45; }
+.g-edge.g-default { stroke: var(--faint); stroke-width: 1; opacity: 0.45; }
 
-.g-box { fill: #fff; stroke: var(--line); stroke-width: 1; }
+.g-box { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
 .g-node.lvl-error .g-box { stroke: var(--error); }
 .g-accent, .g-dot, .g-port { fill: var(--lvl); }
-.g-unassigned .g-box, .g-outside .g-box { fill: #fafafa; stroke-dasharray: 4 3; }
+.g-unassigned .g-box, .g-outside .g-box { fill: var(--surface); stroke-dasharray: 4 3; }
 .g-moving .g-box { fill: var(--warn-bg); stroke: var(--warn); }
-.g-title { fill: #18181b; font-size: 13px; font-weight: 600; }
+.g-title { fill: var(--fg); font-size: 13px; font-weight: 600; }
 .g-sub { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
 .g-status { fill: var(--lvl); font-size: 11px; font-weight: 600; }
 .graph a:hover .g-title { text-decoration: underline; }
 
 /* Server nodes open the detail panel. */
 .g-server { cursor: pointer; }
-.g-server:hover .g-box { stroke: #a1a1aa; }
+.g-server:hover .g-box { stroke: var(--faint); }
 .g-server.lvl-error:hover .g-box { stroke: var(--error); stroke-width: 1.5; }
 .g-server:focus { outline: none; }
-.g-server:focus-visible .g-box { stroke: #000; stroke-width: 2; }
+.g-server:focus-visible .g-box { stroke: var(--ink); stroke-width: 2; }
 
 /* Check rows in server nodes: label, streak, chart color and history bubbles. */
-.g-check-label { fill: #3f3f46; font-size: 11px; }
+.g-check-label { fill: var(--text-2); font-size: 11px; }
 .g-check.lvl-error .g-check-label { fill: var(--error); }
 .g-streak { fill: var(--lvl); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
 .g-swatch { stroke-width: 2.5; stroke-linecap: round; }
@@ -313,7 +323,7 @@
 .graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
 .legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
 .legend-line.legend-pending { margin-left: 1em; border-top: 2px dashed var(--warn); }
-.legend-line.legend-default { margin-left: 1em; border-top: 1px solid rgba(161, 161, 170, 0.6); }
+.legend-line.legend-default { margin-left: 1em; border-top: 1px solid color-mix(in srgb, var(--faint) 60%, transparent); }
 
 /* ---- Latency charts: in graph nodes and the detail panel ---- */
 
@@ -328,7 +338,7 @@
 .g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
 .g-chart-pt:hover { filter: brightness(0.75); }
 /* Failed results are small red diamonds along the top. */
-.g-chart-fail { fill: var(--error); stroke: #fff; stroke-width: 1; paint-order: stroke; }
+.g-chart-fail { fill: var(--error); stroke: var(--bg); stroke-width: 1; paint-order: stroke; }
 .g-chart-fail:hover { filter: brightness(0.8); }
 
 .large-chart { display: block; width: 100%; height: auto; }
@@ -344,7 +354,7 @@
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: #fafafa;
+    background: var(--surface);
     color: var(--muted);
     cursor: pointer;
 }
@@ -356,9 +366,9 @@
     -webkit-mask: var(--clock-icon) center / contain no-repeat;
     mask: var(--clock-icon) center / contain no-repeat;
 }
-.chart-time-toggle:hover { color: #000; }
-.chart-time-toggle[aria-pressed="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.chart-time-toggle:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.chart-time-toggle:hover { color: var(--ink); }
+.chart-time-toggle[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.chart-time-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .detail .detail-chart-head h3 { margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.35em; }
@@ -368,7 +378,7 @@
 /* ---- Activity log: all events (the latest 10, expandable) and plans, in tabs ---- */
 
 .activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5em 1em; }
-.tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+.tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .tabs button {
     padding: 0.15em 0.7em;
     border: none;
@@ -380,9 +390,9 @@
     font-weight: 500;
     cursor: pointer;
 }
-.tabs button:hover { color: #000; }
-.tabs button[aria-selected="true"] { background: #fff; color: #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.tabs button:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .tab-count { margin-left: 0.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dash[data-activity-tab="plans"] .activity-all,
 .dash:not([data-activity-tab="plans"]) .activity-plans { display: none; }
@@ -408,36 +418,36 @@
     padding: 0.1em 0.55em;
     border: 1px solid var(--line);
     border-radius: 5px;
-    background: #fff;
-    color: #3f3f46;
+    background: var(--bg);
+    color: var(--text-2);
     font: inherit;
     font-size: 0.75rem;
     cursor: pointer;
 }
-.plan-toggle:hover { border-color: #a1a1aa; color: #000; }
-.plan-toggle:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.plan-toggle:hover { border-color: var(--faint); color: var(--ink); }
+.plan-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .plan-toggle svg { width: 0.6em; height: 0.6em; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 150ms; }
 .plan[data-open] .plan-toggle svg { transform: rotate(180deg); }
 .plan[data-open] .when-closed, .plan:not([data-open]) .when-open { display: none; }
 
-.plan-diagram { margin-top: 0.6em; padding: 0.5em 0.6em 0.3em; border: 1px solid var(--line); border-radius: 6px; background: #fafafa; }
+.plan-diagram { margin-top: 0.6em; padding: 0.5em 0.6em 0.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 /* Drawn at its natural size, so its text matches the page; it only shrinks on narrow screens. */
 .plan-svg { display: block; width: 100%; max-width: 700px; height: auto; }
-.d-box rect { fill: #fff; stroke: var(--line); }
+.d-box rect { fill: var(--bg); stroke: var(--line); }
 .d-server.lvl-error rect { stroke: color-mix(in srgb, var(--error) 45%, transparent); }
-.d-title { fill: #18181b; font-size: 12px; font-weight: 600; }
+.d-title { fill: var(--fg); font-size: 12px; font-weight: 600; }
 .d-sub { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
 .d-server .d-sub { font-family: inherit; }
 .d-dot { fill: var(--lvl); }
-.d-port { fill: #a1a1aa; }
+.d-port { fill: var(--faint); }
 /* The moves take the plan's color, the lines they replace are dashed, the rest is faint. */
 .d-edge { fill: none; }
 .d-moved rect { stroke: var(--lvl); stroke-width: 1.5; }
 .d-edge.d-moved { stroke: var(--lvl); stroke-width: 2; }
-.d-edge.d-before { stroke: #a1a1aa; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.8; }
-.d-edge.d-unchanged { stroke: #d4d4d8; stroke-width: 1.5; }
-.legend-line.legend-unchanged { border-top: 1.5px solid #d4d4d8; }
-.legend-line.legend-before { margin-left: 1em; border-top: 1.5px dashed #a1a1aa; }
+.d-edge.d-before { stroke: var(--faint); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.8; }
+.d-edge.d-unchanged { stroke: var(--faint-2); stroke-width: 1.5; }
+.legend-line.legend-unchanged { border-top: 1.5px solid var(--faint-2); }
+.legend-line.legend-before { margin-left: 1em; border-top: 1.5px dashed var(--faint); }
 .legend-line.legend-plan { margin-left: 1em; border-top: 2px solid var(--lvl); }
 
 .plan-arrow { width: 22px; height: 10px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -472,7 +482,7 @@
 
 body.panel-open { overflow: hidden; }
 .panel { position: fixed; inset: 0; z-index: 20; }
-.panel-backdrop { position: absolute; inset: 0; background: rgba(24, 24, 27, 0.28); animation: panel-fade 150ms ease-out; }
+.panel-backdrop { position: absolute; inset: 0; background: var(--backdrop); animation: panel-fade 150ms ease-out; }
 .panel-sheet {
     position: absolute;
     top: 0;
@@ -481,8 +491,8 @@ body.panel-open { overflow: hidden; }
     width: min(620px, 100vw);
     overflow-y: auto;
     padding: 1.25em 1.4em 2.5em;
-    background: #fff;
-    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.12);
+    background: var(--bg);
+    box-shadow: -8px 0 30px var(--shadow);
     animation: panel-slide 180ms ease-out;
 }
 /* The panel's buttons are a bar along the top, so they don't cover its content when it scrolls. */
@@ -495,7 +505,7 @@ body.panel-open { overflow: hidden; }
     gap: 0.4em;
     margin: -1.25em -1.4em 0.25em;
     padding: 0.6em 1.4em;
-    background: rgba(255, 255, 255, 0.94);
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
     backdrop-filter: blur(4px);
 }
 .panel-link {
@@ -503,22 +513,22 @@ body.panel-open { overflow: hidden; }
     padding: 0 0.7em;
     border: 1px solid var(--line);
     border-radius: 5px;
-    background: #fff;
+    background: var(--bg);
     font: inherit;
     font-size: 0.78rem;
     cursor: pointer;
 }
-.panel-link:hover { border-color: #000; }
+.panel-link:hover { border-color: var(--ink); }
 .panel-close {
     width: 2em;
     height: 2em;
     border: 1px solid var(--line);
     border-radius: 5px;
-    background: #fff;
+    background: var(--bg);
     font: inherit;
     cursor: pointer;
 }
-.panel-close:hover { border-color: #000; }
+.panel-close:hover { border-color: var(--ink); }
 @keyframes panel-slide { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 @keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -563,7 +573,7 @@ body.panel-open { overflow: hidden; }
 }
 .tile.lvl-warn, .tile.lvl-error { border-color: color-mix(in srgb, var(--lvl) 35%, transparent); background: var(--lvl-bg); }
 .tile-label { display: inline-flex; align-items: center; gap: 0.3em; color: var(--muted); font-size: 0.72rem; }
-.tile-value { color: #18181b; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile-value { color: var(--fg); font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile.lvl-ok .tile-value { color: var(--ok); }
 .tile.lvl-warn .tile-value, .tile.lvl-error .tile-value { color: var(--lvl); }
 .tile-caption { overflow: hidden; color: var(--muted); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
@@ -621,8 +631,8 @@ body.panel-open { overflow: hidden; }
     -webkit-mask: var(--copy-icon) center / contain no-repeat;
     mask: var(--copy-icon) center / contain no-repeat;
 }
-.copy:hover, .copy:focus-visible { background: #f4f4f5; color: #000; opacity: 1; }
-.copy:focus-visible { outline: 2px solid #000; outline-offset: 0; }
+.copy:hover, .copy:focus-visible { background: var(--surface-2); color: var(--ink); opacity: 1; }
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
 
 /* ---- Overlays, above the panel: live check pings, copy confirmations and tooltips ---- */
 
@@ -648,8 +658,8 @@ body.panel-open { overflow: hidden; }
     bottom: 6px;
     padding: 0 4px;
     border-radius: 3px;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    background: var(--bg);
+    box-shadow: 0 1px 3px var(--shadow);
     color: var(--c);
     font: 600 10px/1.5 var(--mono);
     white-space: nowrap;
@@ -670,8 +680,8 @@ body.panel-open { overflow: hidden; }
     position: absolute;
     padding: 0.1em 0.5em;
     border-radius: 4px;
-    background: #18181b;
-    color: #fff;
+    background: var(--fg);
+    color: var(--bg);
     font-size: 0.72rem;
     white-space: nowrap;
     transform: translate(-50%, calc(-100% - 4px));
@@ -750,11 +760,11 @@ body.panel-open { overflow: hidden; }
     text-align: left;
     cursor: pointer;
 }
-.run-toggle:hover { background: #fafafa; }
-.run-toggle:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
+.run-toggle:hover { background: var(--surface); }
+.run-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .run-marker { width: 1em; color: var(--muted); }
 .run-part { display: inline-flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
-.run-check { color: #3f3f46; }
+.run-check { color: var(--text-2); }
 .run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; } /* "✓ 999 passed" */
 .run-meta { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .results tr[hidden] { display: none; }
@@ -810,12 +820,12 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 .event { border-radius: 4px; }
 .event.fresh { animation: event-in 350ms ease-out, event-tint 3s ease-out; }
 @keyframes event-in { from { opacity: 0; transform: translateY(-6px); } }
-@keyframes event-tint { from { background: var(--lvl-bg, #f4f4f5); } }
+@keyframes event-tint { from { background: var(--lvl-bg, var(--surface-2)); } }
 
 /* A number in the overview that changed is briefly highlighted. The padding is taken back, so nothing moves. */
 .stats strong { margin: 0 -0.15em; padding: 0 0.15em; border-radius: 3px; }
 .stats strong.bump { animation: bump 1.6s ease-out; }
-@keyframes bump { from { background: #fde68a; } }
+@keyframes bump { from { background: var(--highlight); } }
 
 /* The large chart draws in from the left when the panel opens or its range changes, and dims while a range loads. */
 .large-chart { transition: opacity 200ms ease; }
