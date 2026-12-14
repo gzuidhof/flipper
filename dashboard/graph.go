@@ -274,19 +274,13 @@ func buildEdges(g Graph, serverIndex map[string]int) []GraphEdge {
 			edges = append(edges, edge{from: f.GraphBox, to: g.Outside, ends: fip + " outside", level: LevelUnknown})
 		}
 		if i, ok := serverIndex[f.DefaultTargetID]; ok && f.DefaultTargetID != f.TargetID &&
-			f.MovingTo != g.Servers[i].Server.Name {
+			f.MovingToID != g.Servers[i].Server.ID {
 			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
 				level: LevelUnknown, isDefault: true})
 		}
-		if f.MovingTo == "" {
-			continue
-		}
-		for i := range g.Servers {
-			if g.Servers[i].Server.Name == f.MovingTo {
-				edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
-					level: LevelWarn, pending: true})
-				break
-			}
+		if i, ok := serverIndex[f.MovingToID]; ok && f.MovingToID != "" {
+			edges = append(edges, edge{from: f.GraphBox, to: &g.Servers[i].GraphBox, ends: toServer(i),
+				level: LevelWarn, pending: true})
 		}
 	}
 

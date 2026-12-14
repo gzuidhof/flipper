@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -53,6 +54,15 @@ func NewRecorder(store Store, logger *slog.Logger, listener Listener) *Recorder 
 	}
 }
 
+// recoverPanic stops a panic in the dashboard from reaching the monitor, which calls the hooks on its own
+// goroutines: the dashboard may miss an update, but the monitor keeps watching and failing over.
+func (r *Recorder) recoverPanic(hook string) {
+	if p := recover(); p != nil {
+		r.logger.Error("Dashboard failed to record what the monitor did.", slog.String("hook", hook),
+			slog.String("panic", fmt.Sprint(p)), slog.String("stack", string(debug.Stack())))
+	}
+}
+
 // update runs fn on the working copy of the group (if the group is known) and saves the result.
 func (r *Recorder) update(groupID string, fn func(g *Group) []Event) {
 	r.mu.Lock()
@@ -87,6 +97,7 @@ func (r *Recorder) save(g *Group, events []Event) {
 
 // GroupStarted registers the group.
 func (r *Recorder) GroupStarted(cfg cfgmodel.GroupConfig) {
+	defer r.recoverPanic("GroupStarted")
 	g := &Group{
 		ID:           cfg.ID,
 		DisplayName:  cfg.DisplayName,
@@ -125,6 +136,7 @@ func (r *Recorder) GroupStarted(cfg cfgmodel.GroupConfig) {
 // ResourcesPolled records the outcome of polling the provider. Only changes between failing and succeeding
 // are logged as events.
 func (r *Recorder) ResourcesPolled(groupID string, at time.Time, err error) {
+	defer r.recoverPanic("ResourcesPolled")
 	r.update(groupID, func(g *Group) []Event {
 		g.LastPoll = at
 		if err != nil {
@@ -146,6 +158,7 @@ func (r *Recorder) ResourcesPolled(groupID string, at time.Time, err error) {
 
 // StateUpdated records the servers and floating IPs in the group, logging what changed.
 func (r *Recorder) StateUpdated(groupID string, state plan.State) {
+	defer r.recoverPanic("StateUpdated")
 	servers := state.ServersAsSlice()
 	flips := state.FloatingIPsAsSlice()
 	defaults := defaultTargets(state)
@@ -179,6 +192,7 @@ func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 
 // ServerChecked records a health check result.
 func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdate) {
+	defer r.recoverPanic("ServerChecked")
 	serverID := update.Server.ID()
 	last := update.Result.LastUpdate()
 	updates := update.Result.Updates()
@@ -253,6 +267,7 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 
 // PlanComputed records the reassignments the monitor currently wants to make.
 func (r *Recorder) PlanComputed(groupID string, p plan.Plan) {
+	defer r.recoverPanic("PlanComputed")
 	r.update(groupID, func(g *Group) []Event {
 		g.PendingActions = resolveActions(g, p)
 		return nil
@@ -262,6 +277,7 @@ func (r *Recorder) PlanComputed(groupID string, p plan.Plan) {
 // Notified records whether a notification could be sent. Only changes between failing and succeeding are logged
 // as events.
 func (r *Recorder) Notified(groupID string, err error) {
+	defer r.recoverPanic("Notified")
 	now := r.now()
 	r.update(groupID, func(g *Group) []Event {
 		if err != nil {
@@ -283,6 +299,7 @@ func (r *Recorder) Notified(groupID string, err error) {
 
 // PlanStarted records a plan that starts executing.
 func (r *Recorder) PlanStarted(groupID string, p plan.Plan) {
+	defer r.recoverPanic("PlanStarted")
 	r.update(groupID, func(g *Group) []Event {
 		g.Plans = append(g.Plans, PlanRecord{
 			ID: p.ID.String(), Status: PlanExecuting, Started: r.now(), Actions: resolveActions(g, p),
@@ -296,6 +313,7 @@ func (r *Recorder) PlanStarted(groupID string, p plan.Plan) {
 
 // PlanExecuted records the outcome of a plan.
 func (r *Recorder) PlanExecuted(groupID string, p plan.Plan, started time.Time, err error) {
+	defer r.recoverPanic("PlanExecuted")
 	r.update(groupID, func(g *Group) []Event {
 		rec := g.plan(p.ID.String())
 		if rec == nil {
@@ -352,8 +370,9 @@ func findOrAddCheck(g *Group, srv *Server, id string) *Check {
 		}
 	}
 
-	// Checks are run once per IP version, with the version appended to the configured ID.
-	configID, ipVersion, _ := strings.Cut(id, "__")
+	// Checks are run once per IP version, with the version appended to the configured ID. The configured ID may
+	// contain "__" itself.
+	configID, ipVersion := splitCheckID(id)
 	c := Check{ID: id, ConfigID: configID, DisplayName: configID, IPVersion: ipVersion}
 	if cfg := g.CheckConfig(configID); cfg != nil {
 		c.DisplayName = cfg.DisplayName
@@ -368,6 +387,17 @@ func findOrAddCheck(g *Group, srv *Server, id string) *Check {
 		}
 	}
 	panic("unreachable")
+}
+
+// splitCheckID splits the ID of a check run into the ID of its configuration and the IP version it checks, e.g.
+// "health__ipv4" into "health" and "ipv4".
+func splitCheckID(id string) (configID, ipVersion string) {
+	for _, v := range []string{"ipv4", "ipv6"} {
+		if configID, ok := strings.CutSuffix(id, "__"+v); ok {
+			return configID, v
+		}
+	}
+	return id, ""
 }
 
 func serverFromResource(s *resource.WithStatus[resource.Server]) Server {

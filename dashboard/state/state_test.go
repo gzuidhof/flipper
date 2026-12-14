@@ -331,3 +331,17 @@ func TestRecorderNotified(t *testing.T) {
 	assert.Equal(t, []string{"Started monitoring.", "Sending a notification failed.", "Notifications are sent again."},
 		messages(t, store))
 }
+
+func TestSplitCheckID(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string][2]string{
+		"health__ipv4":           {"health", "ipv4"},
+		"health__ipv6":           {"health", "ipv6"},
+		"api__healthcheck__ipv4": {"api__healthcheck", "ipv4"},
+		"plain":                  {"plain", ""},
+		"odd__ipv5":              {"odd__ipv5", ""},
+	} {
+		configID, ipVersion := splitCheckID(id)
+		assert.Equal(t, want, [2]string{configID, ipVersion}, id)
+	}
+}

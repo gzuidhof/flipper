@@ -75,11 +75,15 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
-// truncate shortens s to n characters, ending in an ellipsis if it was cut.
+// truncate shortens s to n characters, ending in an ellipsis if it was cut. With no room left, it is just the
+// ellipsis.
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
 		return s
+	}
+	if n <= 1 {
+		return "…"
 	}
 	return string(r[:n-1]) + "…"
 }

@@ -173,24 +173,22 @@
     let problemsOnly = storage.get("flipper.problemsOnly") === "1";
     const collapsedEvents = 10;
     const applyActivityFilter = () => {
+        // A group that isn't on the page (yet, e.g. right after Flipper restarts) shows all, but stays picked.
         const select = target.querySelector("[data-activity-group]");
-        if (select) {
-            // A group that is gone shows all again.
-            if (![...select.options].some((o) => o.value === activityGroup)) activityGroup = "";
-            select.value = activityGroup;
-        }
+        const group = select && [...select.options].some((o) => o.value === activityGroup) ? activityGroup : "";
+        if (select) select.value = group;
         const problems = target.querySelector("[data-problems-only]");
         if (problems) problems.checked = problemsOnly;
         let shown = 0;
         for (const ev of target.querySelectorAll(".events > .event")) {
-            const match = (!activityGroup || ev.dataset.group === activityGroup)
+            const match = (!group || ev.dataset.group === group)
                 && (!problemsOnly || ev.classList.contains("lvl-warning") || ev.classList.contains("lvl-error"));
             if (match) shown++;
             ev.classList.toggle("filtered-out", !match);
             ev.classList.toggle("ev-more", match && shown > collapsedEvents);
         }
         for (const plan of target.querySelectorAll(".plans > .plan")) {
-            plan.classList.toggle("filtered-out", Boolean(activityGroup) && plan.dataset.group !== activityGroup);
+            plan.classList.toggle("filtered-out", Boolean(group) && plan.dataset.group !== group);
         }
         dash.toggleAttribute("data-activity-ready", true);
         const none = target.querySelector(".events-none");
@@ -204,7 +202,7 @@
         const all = target.querySelector(".activity-all-link");
         if (all) {
             const query = new URLSearchParams();
-            if (activityGroup) query.set("group", activityGroup);
+            if (group) query.set("group", group);
             if (problemsOnly) query.set("problems", "1");
             const qs = query.toString();
             all.href = "/activity" + (qs ? "?" + qs : "");
@@ -714,6 +712,10 @@
     let opener = null;
     let loading = false;
     let reloadPanel = false;
+    let panelRequest = null; // The AbortController of the request in flight.
+    const panelTimeout = 10 * 1000;
+    // Stops the request in flight, when what it loads is no longer wanted: the next load starts right away.
+    const abortPanelLoad = () => { if (panelRequest) panelRequest.abort(); };
     // The chart draws in when the panel opens or its range changes. Restarting the animation needs a reflow.
     let drawChart = false;
     let drawTimer = 0;
@@ -730,10 +732,13 @@
         loading = true;
         const wanted = openServer;
         const range = chartRange;
+        const request = new AbortController();
+        panelRequest = request;
+        const timeout = setTimeout(() => request.abort(), panelTimeout);
         try {
             const res = await fetch("/dashboard/server?group=" + encodeURIComponent(wanted.group)
                 + "&server=" + encodeURIComponent(wanted.server) + "&range=" + encodeURIComponent(range),
-            { cache: "no-store" });
+            { cache: "no-store", signal: request.signal });
             const html = res.ok ? await res.text()
                 : '<p class="muted">This server is no longer monitored.</p>';
             if (openServer === wanted) {
@@ -750,6 +755,8 @@
         } catch {
             // Keep what is shown, the next live update tries again.
         } finally {
+            clearTimeout(timeout);
+            if (panelRequest === request) panelRequest = null;
             if (!reloadPanel) panelBody.removeAttribute("data-loading");
             loading = false;
             if (reloadPanel) { reloadPanel = false; loadPanel(); }
@@ -775,6 +782,7 @@
         if (location.hash !== panelHash(server)) history.replaceState(null, "", panelHash(server));
         // Stepping to another server keeps the current content until the next one is loaded.
         if (!stepping) panelBody.innerHTML = '<p class="muted">Loading…</p>';
+        abortPanelLoad();
         drawChart = true;
         panel.hidden = false;
         document.body.classList.add("panel-open");
@@ -784,6 +792,7 @@
     const closePanel = () => {
         if (!openServer) return;
         openServer = null;
+        abortPanelLoad();
         panel.hidden = true;
         document.body.classList.remove("panel-open");
         if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -823,6 +832,7 @@
             }
             chartRange = range.dataset.chartRange;
             storage.set("flipper.chartRange", chartRange);
+            abortPanelLoad();
             loadPanel();
             return;
         }
@@ -837,7 +847,7 @@
             stepPanel(e.key === "ArrowLeft" ? -1 : 1);
             return;
         }
-        const el = e.target.closest && e.target.closest('[data-open-server][role="button"]');
+        const el = e.target.closest && !e.target.closest("a") && e.target.closest('[data-open-server][role="button"]');
         if (el && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             openPanel({ group: el.dataset.group, server: el.dataset.server }, el);
@@ -883,9 +893,15 @@
             stale.textContent = "Lost the connection to Flipper " + fmtDur(Math.round(silent / 1000)) + " ago. "
                 + "Showing what it reported at " + fmtTime(since) + ", reconnecting…";
         }
+        // A stream that went quiet is opened again. The browser stops retrying one whose response wasn't a stream
+        // (e.g. a proxy's error page while Flipper restarts), so that one is opened again too, every few seconds.
         if (es && es.readyState === EventSource.OPEN && silent > silentAfter) connect();
+        if (es && es.readyState === EventSource.CLOSED && Date.now() - lastConnect > retryAfter) connect();
     };
+    const retryAfter = 5 * 1000;
+    let lastConnect = 0;
     const connect = () => {
+        lastConnect = Date.now();
         if (es) es.close();
         es = new EventSource("/v1/state/stream");
         es.addEventListener("open", heard);

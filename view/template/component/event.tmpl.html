@@ -3,7 +3,7 @@
 
 {{/* "event" is an entry of the activity log (a state.Event). */}}
 {{ define "event" }}
-<li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}" data-group="{{ .GroupID }}">
+<li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}-{{ .Time.UnixNano }}" data-group="{{ .GroupID }}">
     <time class="ev-time mono" datetime="{{ template "iso" .Time }}" data-clock>{{ .Time.UTC.Format "15:04:05" }} UTC</time>
     <span class="ev-dot"></span>
     <div class="ev-body">

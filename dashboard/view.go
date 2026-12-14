@@ -18,7 +18,6 @@ type Badge struct {
 
 // PageData is everything the dashboard page shows.
 type PageData struct {
-	Version string
 	Overall Badge
 	Stats   Stats
 	Groups  []GroupView
@@ -73,8 +72,10 @@ type ServerView struct {
 // FloatingIPView is a floating IP prepared for display.
 type FloatingIPView struct {
 	state.FloatingIP
-	// MovingTo is the name of the server the floating IP is about to be reassigned to, if any.
-	MovingTo string
+	// MovingTo and MovingToID are the server the floating IP is about to be reassigned to, if any. Server names
+	// need not be unique: lines are drawn by ID.
+	MovingTo   string
+	MovingToID string
 	// DefaultTarget is the name of the floating IP's default target while it points at another server, else empty.
 	DefaultTarget string
 }
@@ -187,9 +188,8 @@ func (s SampleView) Latency() string {
 	return formatLatency(s.Duration)
 }
 
-func buildPage(version string, groups []state.Group, events []state.Event, hist historyFunc, now time.Time) PageData {
+func buildPage(groups []state.Group, events []state.Event, hist historyFunc, now time.Time) PageData {
 	page := PageData{
-		Version: version,
 		Overall: Badge{Level: LevelOK, Text: "All systems healthy"},
 		Events:  events,
 		Plans:   buildPlans(groups),
@@ -241,8 +241,10 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 	gv := GroupView{Group: g, Status: groupStatus(g), window: w}
 
 	movingTo := map[string]string{}
+	movingToID := map[string]string{}
 	for _, a := range g.PendingActions {
 		movingTo[a.FloatingIPID] = a.ServerName
+		movingToID[a.FloatingIPID] = a.ServerID
 	}
 
 	byServer := map[string][]FloatingIPView{}
@@ -251,7 +253,7 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 		known[s.ID] = true
 	}
 	for _, f := range g.FloatingIPs {
-		fv := FloatingIPView{FloatingIP: f, MovingTo: movingTo[f.ID]}
+		fv := FloatingIPView{FloatingIP: f, MovingTo: movingTo[f.ID], MovingToID: movingToID[f.ID]}
 		if f.DefaultTargetID != "" && f.DefaultTargetID != f.TargetID {
 			fv.DefaultTarget = g.ServerName(f.DefaultTargetID)
 		}

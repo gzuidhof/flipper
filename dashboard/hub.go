@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -120,7 +122,7 @@ func (h *hub) renderFrame() {
 	h.stale, h.lastRender = false, start
 	h.mu.Unlock()
 
-	data, err := render()
+	data, err := safeRender(render)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -141,6 +143,17 @@ func (h *hub) renderFrame() {
 	if h.stale {
 		h.schedule()
 	}
+}
+
+// safeRender renders, turning a panic into an error: renders run on their own goroutine, where a panic would stop
+// all of flipper.
+func safeRender(render func() ([]byte, error)) (data []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("render panicked: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return render()
 }
 
 // Checked sends the check result to all subscribers, dropping it for subscribers that are behind.

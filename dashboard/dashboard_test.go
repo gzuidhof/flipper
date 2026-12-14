@@ -354,7 +354,7 @@ func TestRenderCharts(t *testing.T) {
 
 	var page bytes.Buffer
 	require.NoError(t, template.Page[PageData](engine, "dashboard").ExecuteTemplate(&page,
-		buildPage("test", []state.Group{g}, nil, hist, now)))
+		buildPage([]state.Group{g}, nil, hist, now)))
 	assert.Contains(t, page.String(), `class="g-chart-pt"`)   // Graph node chart.
 	assert.Contains(t, page.String(), `class="g-chart-fail"`) // Its failure diamond.
 	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
@@ -480,12 +480,12 @@ func TestActivityPage(t *testing.T) {
 	status, page := get("/activity")
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, activityPageSize, strings.Count(page, `<li class="event`))
-	assert.Contains(t, page, `data-key="event-151"`) // The newest.
+	assert.Contains(t, page, `data-key="event-151-`) // The newest.
 	assert.Contains(t, page, `href="/activity?before=52&group="`)
 
 	_, older := get("/activity?before=52")
 	assert.Equal(t, 51, strings.Count(older, `<li class="event`))
-	assert.Contains(t, older, `data-key="event-1"`)
+	assert.Contains(t, older, `data-key="event-1-`)
 	assert.NotContains(t, older, "Older →")
 	assert.Contains(t, older, "← Newest")
 
@@ -616,4 +616,53 @@ func TestAvailabilityStartsPrecisely(t *testing.T) {
 	require.NotNil(t, a)
 	assert.Equal(t, first, a.Since)
 	assert.Equal(t, "since start", a.Period())
+}
+
+// TestLongCheckLabels checks that labels that don't fit a graph node at all still render.
+func TestLongCheckLabels(t *testing.T) {
+	t.Parallel()
+	g := state.Group{ID: "g", DisplayName: "Group", HasResources: true, Servers: []state.Server{{
+		ID: "1", Name: "server-1", Status: "healthy",
+		Checks: []state.Check{{ID: "c", DisplayName: "A check with a long name", IPVersion: "a-very-long-ip-version"}},
+	}}}
+	assert.NotPanics(t, func() { buildPage([]state.Group{g}, nil, nil, time.Now()) })
+}
+
+func TestTruncate(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "abc", truncate("abc", 3))
+	assert.Equal(t, "ab…", truncate("abcd", 3))
+	assert.Equal(t, "…", truncate("abcd", 1))
+	assert.Equal(t, "…", truncate("abcd", 0))
+	assert.Equal(t, "…", truncate("abcd", -3))
+}
+
+func TestSafeRender(t *testing.T) {
+	t.Parallel()
+	_, err := safeRender(func() ([]byte, error) { panic("boom") })
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "boom")
+	data, err := safeRender(func() ([]byte, error) { return []byte("ok"), nil })
+	require.NoError(t, err)
+	assert.Equal(t, "ok", string(data))
+}
+
+// panickingStore is a store whose writes panic.
+type panickingStore struct{ state.Store }
+
+func (panickingStore) SaveGroup(context.Context, state.Group) error { panic("store broke") }
+
+// TestRecorderDoesNotPanic checks that a panic in the dashboard doesn't reach the monitor that calls the hooks.
+func TestRecorderDoesNotPanic(t *testing.T) {
+	t.Parallel()
+	r := state.NewRecorder(panickingStore{state.NewMemoryStore(0)}, slog.New(slog.DiscardHandler), nil)
+	assert.NotPanics(t, func() {
+		r.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "Group", Provider: "mock"})
+		r.StateUpdated("g", testState("1"))
+	})
+}
+
+func TestEncodeEventSplitsCarriageReturns(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "event: update\ndata: a\ndata: b\ndata: c\ndata: d\n\n", string(encodeEvent("update", "a\r\nb\rc\nd")))
 }

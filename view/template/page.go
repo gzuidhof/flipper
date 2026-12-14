@@ -11,7 +11,16 @@ import (
 	"time"
 
 	"github.com/Masterminds/sprig/v3"
+	"github.com/gzuidhof/flipper/buildinfo"
 )
+
+// version is flipper's version for display: "dev" for builds without one.
+func version() string {
+	if v := buildinfo.Version(); v != "<unknown>" {
+		return v
+	}
+	return "dev"
+}
 
 // PageTemplate is a template for a specific page.
 type PageTemplate[T any] struct {
@@ -52,7 +61,7 @@ func (p PageTemplate[T]) template() (*template.Template, error) {
 func (p PageTemplate[T]) parse() (*template.Template, error) {
 	t, err := template.New(p.name).
 		Funcs(sprig.FuncMap()).
-		Funcs(template.FuncMap{"asset": p.assetURL}).
+		Funcs(template.FuncMap{"asset": p.assetURL, "version": version, "fullVersion": buildinfo.FullVersion}).
 		ParseFS(p.fs, p.globs...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse templates for page %s: %w", p.name, err)

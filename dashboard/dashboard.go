@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gzuidhof/flipper/buildinfo"
 	"github.com/gzuidhof/flipper/dashboard/state"
 	"github.com/gzuidhof/flipper/monitor"
 	"github.com/gzuidhof/flipper/view/template"
@@ -31,6 +30,8 @@ const (
 	// keepaliveInterval is how often a "ping" event is sent, so proxies don't close idle streams and the page can
 	// tell a stream that silently died from a quiet one.
 	keepaliveInterval = 15 * time.Second
+	// streamWriteTimeout is how long a write to a page's stream may take.
+	streamWriteTimeout = 10 * time.Second
 )
 
 // Dashboard ties the recorder, the store and the HTTP handlers together.
@@ -63,7 +64,7 @@ func (d *Dashboard) Hooks() monitor.Hooks {
 func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) {
 	page := template.Page[PageData](engine, "dashboard")
 	d.hub.setRender(func() ([]byte, error) {
-		data, err := d.renderUpdate(context.Background(), page)
+		data, err := safeRender(func() ([]byte, error) { return d.renderUpdate(context.Background(), page) })
 		if err != nil {
 			d.logger.Error("Dashboard failed to render.", slog.String("error", err.Error()))
 		}
@@ -167,7 +168,7 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	if err != nil {
 		return PageData{}, err
 	}
-	return buildPage(buildinfo.Version(), groups, events, d.history(ctx), time.Now()), nil
+	return buildPage(groups, events, d.history(ctx), time.Now()), nil
 }
 
 // renderUpdate renders the dashboard as an "update" event.
@@ -183,10 +184,12 @@ func (d *Dashboard) renderUpdate(ctx context.Context, page template.PageTemplate
 	return encodeEvent("update", buf.String()), nil
 }
 
-// encodeEvent encodes a server-sent event.
+// encodeEvent encodes a server-sent event. A carriage return also ends a line in an event stream, so they are made
+// newlines, which the data is split on.
 func encodeEvent(event, data string) []byte {
 	var msg bytes.Buffer
 	msg.WriteString("event: " + event + "\n")
+	data = strings.ReplaceAll(strings.ReplaceAll(data, "\r\n", "\n"), "\r", "\n")
 	for line := range strings.SplitSeq(data, "\n") {
 		msg.WriteString("data: " + line + "\n")
 	}
@@ -199,10 +202,6 @@ func encodeEvent(event, data string) []byte {
 func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template.PageTemplate[PageData]) {
 	ctx := r.Context()
 	rc := http.NewResponseController(w)
-	// The server has a write timeout, which would otherwise end the stream.
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
-		d.logger.WarnContext(ctx, "Dashboard stream can not disable write deadline.", slog.String("error", err.Error()))
-	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -211,7 +210,12 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 	sub, unsubscribe := d.hub.subscribe()
 	defer unsubscribe()
 
+	// Every write gets its own deadline, instead of the server's write timeout which would end the stream: a page
+	// that stops reading (but keeps the connection open) is dropped instead of blocking a write forever.
 	write := func(data []byte) error {
+		if err := rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil {
+			return fmt.Errorf("failed to set write deadline: %w", err)
+		}
 		if _, err := w.Write(data); err != nil {
 			return fmt.Errorf("failed to write event: %w", err)
 		}
@@ -224,8 +228,8 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 	if !ok {
 		f.at = time.Now()
 		var err error
-		if f.data, err = d.renderUpdate(ctx, page); err != nil {
-			d.logger.DebugContext(ctx, "Dashboard stream closed.", slog.String("error", err.Error()))
+		if f.data, err = safeRender(func() ([]byte, error) { return d.renderUpdate(ctx, page) }); err != nil {
+			d.logger.ErrorContext(ctx, "Dashboard failed to render.", slog.String("error", err.Error()))
 			return
 		}
 	}
