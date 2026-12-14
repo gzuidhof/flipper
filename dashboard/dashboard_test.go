@@ -666,3 +666,22 @@ func TestEncodeEventSplitsCarriageReturns(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "event: update\ndata: a\ndata: b\ndata: c\ndata: d\n\n", string(encodeEvent("update", "a\r\nb\rc\nd")))
 }
+
+// TestGroupStatusLevel checks that a group with fewer than half of its servers unhealthy is a warning.
+func TestGroupStatusLevel(t *testing.T) {
+	t.Parallel()
+	group := func(healthy, unhealthy int) state.Group {
+		g := state.Group{HasResources: true}
+		for range healthy {
+			g.Servers = append(g.Servers, state.Server{Status: "healthy"})
+		}
+		for range unhealthy {
+			g.Servers = append(g.Servers, state.Server{Status: "unhealthy"})
+		}
+		return g
+	}
+	assert.Equal(t, Badge{Level: LevelWarn, Text: "1 unhealthy"}, groupStatus(group(2, 1)))
+	assert.Equal(t, LevelError, groupStatus(group(1, 1)).Level) // Half.
+	assert.Equal(t, LevelError, groupStatus(group(1, 2)).Level)
+	assert.Equal(t, LevelError, groupStatus(group(0, 1)).Level)
+}

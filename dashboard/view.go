@@ -316,7 +316,12 @@ func groupStatus(g state.Group) Badge {
 
 	switch {
 	case unhealthy > 0:
-		return Badge{Level: LevelError, Text: fmt.Sprintf("%d unhealthy", unhealthy)}
+		// While most servers are healthy the group still serves (from fewer servers): a warning, not an error.
+		level := LevelError
+		if unhealthy*2 < len(g.Servers) {
+			level = LevelWarn
+		}
+		return Badge{Level: level, Text: fmt.Sprintf("%d unhealthy", unhealthy)}
 	case !g.HasResources:
 		return Badge{Level: LevelUnknown, Text: "Starting"}
 	case g.PollError != "":
