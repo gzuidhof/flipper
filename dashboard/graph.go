@@ -6,37 +6,38 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gzuidhof/flipper/dashboard/state"
 )
 
 // Graph layout, in SVG user units. The SVG scales to the width of the page.
 const (
-	graphWidth   = 820
+	graphWidth   = 960
 	graphPadding = 12
 	nodeGap      = 14
 
-	fipWidth  = 280
+	fipWidth  = 340
 	fipHeight = 46
 
-	serverWidth     = 380
+	serverWidth     = 480
 	serverTextLine  = 16
 	checkRowHeight  = 19
 	serverPadBottom = 10
 
 	// A check row is: status dot, label, streak, color swatch, and its most recent results, newest on the right.
-	checkStreakX        = 162
-	checkSwatchX        = 214
+	checkStreakX        = 190
+	checkSwatchX        = 242
 	historyBubbles      = 20
 	historyBubbleRadius = 2.5
 	historyBubbleStep   = 7
 
 	// Text is shortened to fit the nodes, the full text is in a tooltip.
-	fipNameMax    = 32
-	fipSubMax     = 39 // Fits a full IPv6 address.
-	serverNameMax = 30
-	serverLineMax = 52
-	checkLabelMax = 18
+	fipNameMax    = 40
+	fipSubMax     = 42 // Fits a full IPv6 address.
+	serverNameMax = 46
+	serverLineMax = 64
+	checkLabelMax = 22
 )
 
 // The compact graph is the graph at a smaller scale: a floating IP on one line, and a server with a row per check,
@@ -51,16 +52,16 @@ const (
 	compactServerPad  = 5
 
 	// The runs of the checks in a row are side by side, between compactRunsX and the right edge.
-	compactRunsX       = 112
+	compactRunsX       = 136
 	compactRunsEnd     = serverWidth - 10
 	compactBubbleStep  = 6
 	compactBubbleR     = 2
 	compactRunLabelGap = 26 // Room for the dot and the IP version before the bubbles.
 
-	compactFIPNameMax    = 18
+	compactFIPLineMax    = 46 // The name and the address share the line: a shorter address leaves more of the name.
 	compactFIPAddressMax = 24
-	compactServerNameMax = 30
-	compactRowLabelMax   = 14
+	compactServerNameMax = 50
+	compactRowLabelMax   = 18
 )
 
 // Graph is a group drawn as floating IPs (left) pointing at servers (right).
@@ -245,8 +246,8 @@ func layoutGraph(gv GroupView, compact bool) Graph {
 			Level:          level,
 		}
 		if compact {
-			node.Label = truncate(f.Name, compactFIPNameMax)
 			node.Address = GraphText{Text: truncate(f.IP, compactFIPAddressMax), Full: f.IP}
+			node.Label = truncate(f.Name, compactFIPLineMax-utf8.RuneCountInString(node.Address.Text))
 		}
 		g.FloatingIPs = append(g.FloatingIPs, node)
 		y += fipH + gap
