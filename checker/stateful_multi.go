@@ -34,6 +34,12 @@ func (u StatefulMultiUpdate[ResultType]) LastUpdate() StatefulUpdate[ResultType]
 	return u.updates[u.lastUpdatedID]
 }
 
+// Updates returns the last update of every check, keyed by check ID.
+// The map is a copy made for this update, it must not be modified.
+func (u StatefulMultiUpdate[ResultType]) Updates() map[string]StatefulUpdate[ResultType] {
+	return u.updates
+}
+
 // UnhealthyChecks returns the current unhealthy checks.
 func (u StatefulMultiUpdate[ResultType]) UnhealthyChecks() []ResultType {
 	unhealthyChecks := make([]ResultType, 0)
@@ -60,8 +66,13 @@ func NewStatefulMultiCheck[ResultType Result](
 	}
 }
 
+// worstState returns the worst state of all checks. Checks that have not reported yet count as unknown, so the
+// multi check is only healthy once every check has reported healthy.
 func (c *StatefulMulti[ResultType]) worstState() State {
 	worstState := StateHealthy
+	if len(c.lastUpdates) < len(c.checks) {
+		worstState = StateUnknown
+	}
 	for _, update := range c.lastUpdates {
 		if update.State == StateUnknown {
 			worstState = StateUnknown
@@ -84,7 +95,6 @@ func (c *StatefulMulti[ResultType]) Start(
 	defer cancel()
 
 	recvUpdateChan := make(chan StatefulUpdate[ResultType], 16)
-	defer close(recvUpdateChan)
 
 	// Start the checks.
 	for _, check := range c.checks {
@@ -109,10 +119,9 @@ func (c *StatefulMulti[ResultType]) Start(
 				// mutate it locally.
 				updates: maps.Clone(c.lastUpdates),
 			}
-			if ctx.Err() != nil {
+			if !send(ctx, updateChan, update) {
 				return
 			}
-			updateChan <- update
 		}
 	}
 }

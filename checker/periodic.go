@@ -41,12 +41,13 @@ func (c *periodic[T]) Check(ctx context.Context) periodicUpdate[T] {
 func (c *periodic[T]) Start(ctx context.Context, updateChan chan<- periodicUpdate[T]) {
 	ticker := time.NewTicker(c.checker.Config().IntervalOrDefault())
 	defer ticker.Stop()
-	defer close(updateChan)
 
 	// Run the first check immediately.
 	// Note: Will this ever be a problem if we have too many checks? I guess we don't have to worry about that for now.
 	update := c.Check(ctx)
-	updateChan <- update
+	if !send(ctx, updateChan, update) {
+		return
+	}
 
 	for {
 		select {
@@ -54,7 +55,9 @@ func (c *periodic[T]) Start(ctx context.Context, updateChan chan<- periodicUpdat
 			return
 		case <-ticker.C:
 			update = c.Check(ctx)
-			updateChan <- update
+			if !send(ctx, updateChan, update) {
+				return
+			}
 		}
 	}
 }

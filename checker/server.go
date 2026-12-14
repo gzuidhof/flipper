@@ -15,6 +15,7 @@ type Server struct {
 	server *resource.WithStatus[resource.Server]
 
 	multichecker *StatefulMulti[check.HTTPCheckResult]
+	numChecks    int
 }
 
 // ServerCheckUpdate is an update to a server's health check.
@@ -49,12 +50,13 @@ func NewServerChecker(
 	checks := make([]Check[check.HTTPCheckResult], 0)
 
 	for _, c := range cfgs {
-		if server.PublicIPv4.IsValid() && c.IPVersion != "ipv6" {
+		// Servers without an address of a version have the zero (or the unspecified) address, which isn't checked.
+		if server.PublicIPv4.IsValid() && !server.PublicIPv4.IsUnspecified() && c.IPVersion != "ipv6" {
 			ipv4c := c
 			ipv4c.ID += "__ipv4"
 			checks = append(checks, check.NewHTTPCheck(ipv4c, server.PublicIPv4.String()))
 		}
-		if server.PublicIPv6.IsValid() && c.IPVersion != "ipv4" {
+		if server.PublicIPv6.IsValid() && !server.PublicIPv6.IsUnspecified() && c.IPVersion != "ipv4" {
 			ipv6c := c
 			ipv6c.ID += "__ipv6"
 			checks = append(checks, check.NewHTTPCheck(ipv6c, server.PublicIPv6.String()))
@@ -62,18 +64,24 @@ func NewServerChecker(
 	}
 
 	checker.multichecker = NewStatefulMultiCheck(checks)
+	checker.numChecks = len(checks)
 	return checker
+}
+
+// NumChecks returns the number of checks run for the server: one per configured check and IP version the server
+// has an address for.
+func (c *Server) NumChecks() int {
+	return c.numChecks
 }
 
 // Start periodic checks of the server's health, changing the server's status accordingly.
 // This function blocks until the context is cancelled.
-// The caller is responsible for closing the onUpdate channel.
+// It stops sending updates once the context is done.
 func (c *Server) Start(ctx context.Context, onUpdate chan<- ServerCheckUpdate) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	updateChan := make(chan StatefulMultiUpdate[check.HTTPCheckResult], 16)
-	defer close(updateChan)
 
 	lastState := resource.State{
 		Status: resource.StatusUnknown,
@@ -109,7 +117,9 @@ func (c *Server) Start(ctx context.Context, onUpdate chan<- ServerCheckUpdate) {
 				c.server.SetState(state)
 			}
 
-			onUpdate <- update
+			if !send(ctx, onUpdate, update) {
+				return
+			}
 		}
 	}
 }

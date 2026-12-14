@@ -344,3 +344,18 @@ func TestPlanPairs(t *testing.T) {
 		})
 	}
 }
+
+func TestStateCloneHasItsOwnMaps(t *testing.T) {
+	t.Parallel()
+	server := resource.NewWithStatus(resource.Server{Provider: resource.ProviderNameMock, MockID: 1},
+		resource.State{Status: resource.StatusHealthy})
+	fip := resource.FloatingIP{Provider: resource.ProviderNameMock, MockID: 100}
+	s := NewState([]resource.FloatingIP{fip}, []*resource.WithStatus[resource.Server]{server})
+
+	clone := s.Clone()
+	delete(s.FloatingIPs, fip.ID())
+	delete(s.Servers, server.Resource.ID())
+
+	assert.Len(t, clone.FloatingIPs, 1)
+	assert.Len(t, clone.Servers, 1)
+}

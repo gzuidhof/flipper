@@ -28,7 +28,7 @@ First you will need to create a configuration file. You can use `yaml`, `toml` o
 version: 1
 
 # Server is a http interface exposed by flipper.
-# It is very barebones right now - one day it may be useful as a status page.
+# It serves a live status page at / showing server health, floating IP assignments and recent activity.
 server: 
   enabled: false
   assets: 
@@ -132,6 +132,22 @@ flipper help
 flipper --config /path/to/flipper.yaml monitor
 ```
 
+# Dashboard
+
+With the server enabled, Flipper serves a live dashboard at `http://localhost:9521/`. It shows every group's servers, their health checks and floating IPs as a list or a graph, with latency charts, the plans Flipper made and recent activity. It updates as the checks run.
+
+```yaml
+server:
+  enabled: true
+  # host: localhost # The default. Leave it empty to listen on all interfaces.
+  # port: 9521
+```
+
+<img src="./docs/dashboard-graph.png" alt="The dashboard's graph view: floating IPs, the servers they point at, their health checks and latency" width="49%"> <img src="./docs/dashboard-server.png" alt="The details of a server in the dark theme: its floating IPs, latency chart and health checks" width="49%">
+
+> [!NOTE]
+> The dashboard code is LLM-generated: the `dashboard` package, and its templates, styles and script in `view/`.
+
 # Name
 **flip** is a short-hand for a **floating ip**.
 
@@ -143,7 +159,9 @@ It polls the cloud provider for the available floating IPs and the target server
 
 It performs health checks on an interval to all servers.
 
-When a targeted server goes unhealthy it re-targets the floating IP to a different server. When it's healthy again, it will revert back to the original configuration.
+From the health of the servers it works out where every floating IP should point (see the rules below), and re-targets the floating IPs that point elsewhere. When a server becomes unhealthy, its floating IPs move to healthy servers; when it's healthy again, they move back.
+
+This also applies when nothing failed, for example at startup: floating IPs that were assigned by hand are moved to where the rules put them.
 
 ## Floating IP targeting logic
 
@@ -151,23 +169,32 @@ Flipper generates a **deterministic** plan given the state of all the servers.
 
 *The following rules define its behavior:*
 
-* If all servers are unhealthy, all servers are to be considered healthy. Otherwise only healthy servers are considered.
+* Floating IPs are only targeted at healthy servers. Servers whose health isn't known yet don't count as healthy. If no
+  server is healthy, all servers are used.
 * Floating IPs are planned in pairs: an IPv4 and an IPv6 with the same `resource_index` (see below) and location
   always target the same server.
 * Targeting within a *location* is always preferred.  
   E.g. a floating IP in Hetzner `fsn1` will be targeted to a load balancer in Hetzner `fsn1` if there is at least one
-  server in that location. Otherwise any server in the floating IP's network zone is used.
+  healthy server in that location. Otherwise any healthy server in the floating IP's network zone is used.
 * Pair `i` has a home server: the server with `resource_index` `i`, else the `(i % N)`th of the `N` servers with a
-  `resource_index`, healthy or not. A server failing doesn't change the home of other pairs.
-* Pairs whose home server is unhealthy, and floating IPs without a `resource_index`, go to the healthy server with the
-  fewest pairs, ordered by `resource_index` and then name. A pair moves back when its home server is healthy again.
+  `resource_index`, healthy or not. Both are looked for among the servers in the pair's location, or in its network
+  zone if that location has no servers at all. A server failing doesn't change the home of other pairs.
+* Only one pair per location and `resource_index` has a home server. Extra floating IPs with the same
+  `resource_index` (e.g. a second IPv4 with index `0`) are placed like floating IPs without one.
+* Pairs whose home server isn't healthy (or that have none), and floating IPs without a `resource_index`, go to the
+  healthy server with the fewest pairs, ordered by `resource_index` and then name. A pair moves back when its home
+  server is healthy again.
+* Flipper leaves alone floating IPs that point at a server outside the group, and floating IPs whose network zone has
+  no server to target them at (it logs a warning).
 
-These rules ensure that the amount of re-targets that happen is minimal to get to a even distribution.
+These rules ensure that the amount of re-targets that happen is minimal to get to an even distribution.
 
 ### `resource_index`
-There is a special label `resource_index` you can set on Floating IPs and servers to indicate the canonical mapping within the same location.
+You can set a `resource_index` on floating IPs and servers to indicate the canonical mapping within the same location:
+a `resource_index` label on Hetzner, a `resource_index=<n>` tag on Scaleway.
 
-This is positive number that is used to minimize the amount of re-targeting when a server becomes healthy or unhealthy.
+It is a number, `0` or higher, that is used to minimize the amount of re-targeting when a server becomes healthy or
+unhealthy.
 
 #### Why is this useful?
 Imagine the following situation without `resource_index`:
@@ -181,7 +208,7 @@ Imagine the following situation without `resource_index`:
 Now `server-0` becomes healthy again. The new mapping will be
 
 ```
-✅ server-0 unhealthy   <- floating-ip-0
+✅ server-0 healthy     <- floating-ip-0
 ✅ server-1 healthy     <- floating-ip-1
 ✅ server-2 healthy     <- floating-ip-2
 ✅ server-3 healthy     <- floating-ip-3
@@ -189,7 +216,7 @@ Now `server-0` becomes healthy again. The new mapping will be
 
 All the floating IPs changed!
 
-By setting a `resource_index` label on the resources the diff be a lot smaller. This is the *before* situation with `resource_index` set.
+By setting a `resource_index` on the resources the diff will be a lot smaller. This is the *before* situation with `resource_index` set.
 ```
 🔥 server-0 unhealthy 
 ✅ server-1 healthy     <- floating-ip-0, floating-ip-1
@@ -197,8 +224,21 @@ By setting a `resource_index` label on the resources the diff be a lot smaller. 
 ✅ server-3 healthy     <- floating-ip-3
 ```
 
+When `server-0` becomes healthy again, only `floating-ip-0` moves back:
+```
+✅ server-0 healthy     <- floating-ip-0
+✅ server-1 healthy     <- floating-ip-1
+✅ server-2 healthy     <- floating-ip-2
+✅ server-3 healthy     <- floating-ip-3
+```
+
 ### Pending server health
-By default Flipper waits until it knows the health state of all servers before executing any plan.
+By default Flipper waits until it knows the health state of all servers before executing any plan. Set
+`plan_apply_with_unknown_status: true` on a group to execute plans while the health of some servers is still unknown.
+
+A server's health only becomes known if at least one of the group's checks runs against it: a check with
+`ip_version: "ipv4"` doesn't run on a server without a public IPv4 address. Without any check, the server's health
+stays unknown, and Flipper logs a warning about it.
 
 ## Supported cloud providers
 

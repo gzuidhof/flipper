@@ -1,0 +1,661 @@
+{{ template "simple_layout" . }}
+
+{{ define "title" }}Flipper{{ end }}
+
+{{ define "page_head" }}
+<link rel="stylesheet" href="{{ asset "dashboard.css" }}" />
+<noscript><meta http-equiv="refresh" content="10" /></noscript>
+{{ end }}
+
+{{ define "header_extra" }}
+<span id="live" class="live" data-state="connecting" role="status">
+    <span class="live-dot"></span><span class="live-text">Connecting…</span>
+</span>
+<div class="mode" role="group" aria-label="View">
+    <button type="button" data-set-mode="list" aria-pressed="false">List</button>
+    <button type="button" data-set-mode="graph" aria-pressed="true">Graph</button>
+</div>
+{{ end }}
+
+{{ define "footer_extra" }}
+<p class="small time-zone">
+    Times in
+    <span class="zone-switch" role="group" aria-label="Time zone">
+        <button type="button" data-time-zone="local" aria-pressed="true">local time</button>
+        <button type="button" data-time-zone="utc" aria-pressed="false">UTC</button>
+    </span>
+</p>
+{{ end }}
+
+{{ define "content" }}
+<div class="dash" data-mode="graph" data-activity="collapsed">
+    <script>
+        // The view to start in, set before the page is drawn: the one picked before, else the list on narrow
+        // screens (the graph would need scrolling sideways) and the graph on others.
+        (() => {
+            let mode = null;
+            try { mode = localStorage.getItem("flipper.view"); } catch {}
+            if (mode !== "list" && mode !== "graph") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
+            document.currentScript.parentElement.dataset.mode = mode;
+        })();
+    </script>
+    <div id="stale" class="stale" role="status" hidden></div>
+    <div id="dashboard">{{ template "dashboard" . }}</div>
+    <div id="pings" aria-hidden="true"></div>
+    <div id="panel" class="panel" hidden>
+        <div class="panel-backdrop" data-close-panel></div>
+        <aside class="panel-sheet" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+            <div class="panel-actions">
+                <button type="button" class="panel-step" data-panel-step="-1" aria-label="Previous server" title="Previous server (←)">‹</button>
+                <button type="button" class="panel-step" data-panel-step="1" aria-label="Next server" title="Next server (→)">›</button>
+                <button type="button" class="panel-link" data-copy data-copy-link>Copy link</button>
+                <button type="button" class="panel-close" data-close-panel aria-label="Close details">✕</button>
+            </div>
+            <div id="panel-body"></div>
+        </aside>
+    </div>
+</div>
+<script src="{{ asset "dashboard.js" }}" defer></script>
+{{ end }}
+
+
+{{/* "btip" renders the attributes of a bucket of check results (a ChartPoint) that its tooltip shows. */}}
+{{ define "btip" }}data-tip data-kind="bucket" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-count="{{ .Count }}" data-failures="{{ .Failures }}" data-avg="{{ .AvgLabel }}" data-max="{{ .MaxLatency }}"{{ end }}
+
+{{/* "availability" is the share of checks that passed, colored when it is low. */}}
+{{ define "availability" }}<strong class="availability lvl-{{ .Level }}" title="{{ .Passed }} of {{ .Count }} checks passed">{{ .Percent }}</strong>{{ end }}
+
+{{/* "results" is the recent results of a check (a CheckView) as JSON, for the tooltips of its bars and bubbles. */}}
+{{ define "results" }}<script type="application/json" data-results-for="{{ .Key }}">{{ .Results }}</script>{{ end }}
+
+{{/* "copy" is a small button that copies the given text. */}}
+{{ define "copy" }}<button type="button" class="copy" data-copy="{{ . }}" title="Copy {{ . }}" aria-label="Copy {{ . }}"></button>{{ end }}
+
+{{/* "gcopy" is a copy button in the graph, for the text drawn right before it: the script places it after that
+     text, MaxX is its position for text that runs long (and until the script measured it), Y the top of the icon. */}}
+{{ define "gcopy" }}<g class="g-copy" data-copy="{{ .Text }}" data-max-x="{{ .MaxX }}" data-y="{{ .Y }}" transform="translate({{ .MaxX }} {{ .Y }})" role="button" tabindex="0" aria-label="Copy {{ .Text }}"><title>Copy {{ .Text }}</title><rect class="g-copy-bg" x="-2" y="-2" width="16" height="16" rx="3"></rect><svg class="g-copy-icon" width="12" height="12" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5"></path></svg></g>{{ end }}
+
+{{/* "ago" renders a time relative to now, updated every second by the script. */}}
+{{ define "ago" }}{{ if .IsZero }}never{{ else }}<time datetime="{{ template "iso" . }}" data-ago>{{ ago . }} ago</time>{{ end }}{{ end }}
+
+{{/* "dur" renders the time elapsed since the given time. */}}
+{{ define "dur" }}{{ if not .IsZero }}<time datetime="{{ template "iso" . }}" data-ago="dur">{{ ago . }}</time>{{ end }}{{ end }}
+
+{{ define "dashboard" }}
+<section class="overview lvl-{{ .Overall.Level }}" data-unhealthy="{{ .Stats.Unhealthy }}">
+    <div class="overall">
+        <span class="dot"></span>
+        <h2>{{ .Overall.Text }}</h2>
+    </div>
+    <ul class="stats">
+        <li><strong>{{ .Stats.Healthy }}</strong>/{{ .Stats.Servers }} servers healthy</li>
+        <li><strong>{{ .Stats.FloatingIPs }}</strong> floating IPs</li>
+        <li class="{{ if .Stats.Pending }}lvl-warn{{ end }}"><strong>{{ .Stats.Pending }}</strong> pending {{ if eq .Stats.Pending 1 }}move{{ else }}moves{{ end }}</li>
+        <li><strong>{{ .Stats.Groups }}</strong> {{ if eq .Stats.Groups 1 }}group{{ else }}groups{{ end }}</li>
+    </ul>
+</section>
+
+{{ range .Groups }}{{ template "group" . }}{{ end }}
+
+<section class="card activity">
+    <div class="activity-head">
+        <h2>Activity</h2>
+        {{/* Filters, applied by the script. */}}
+        <div class="activity-filter">
+            <select data-activity-group aria-label="Show the activity of">
+                <option value="">All groups</option>
+                {{ range .Groups }}<option value="{{ .ID }}">{{ .DisplayName }}</option>{{ end }}
+            </select>
+            <label class="check"><input type="checkbox" data-problems-only> Problems only</label>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Activity">
+            <button type="button" role="tab" data-activity-tab="all">All</button>
+            <button type="button" role="tab" data-activity-tab="plans">Plans{{ with .Plans }} <span class="tab-count">{{ len . }}</span>{{ end }}</button>
+        </div>
+    </div>
+    <div class="activity-all" role="tabpanel">
+    {{ if .Events }}
+    <ol class="events">
+        {{ range .Events }}
+        {{ template "event" . }}
+        {{ end }}
+    </ol>
+    <p class="muted events-none" hidden>No recent events match the filter.</p>
+    <div class="activity-foot">
+        {{ if gt (len .Events) 10 }}
+        <button type="button" class="link-button" data-toggle-activity>
+            <span class="when-collapsed">Show {{ sub (len .Events) 10 }} more</span>
+            <span class="when-expanded">Show less</span>
+        </button>
+        {{ end }}
+        <a class="activity-all-link" href="/activity">All activity of the last 7 days →</a>
+    </div>
+    {{ else }}
+    <p class="muted">Nothing happened yet.</p>
+    {{ end }}
+    </div>
+    <div class="activity-plans" role="tabpanel">
+    {{ if .Plans }}
+    <ol class="plans">{{ range .Plans }}{{ template "plan" . }}{{ end }}</ol>
+    {{ else }}
+    <p class="muted">No plans yet. Flipper makes a plan when floating IPs need to move.</p>
+    {{ end }}
+    </div>
+</section>
+{{ end }}
+
+{{/* "plan" draws a plan: its progress and the floating IPs it moves, with the current health of the servers. */}}
+{{ define "plan" }}
+<li class="plan lvl-{{ .Level }}" data-key="{{ .Key }}" data-group="{{ .GroupID }}">
+    <div class="plan-head">
+        <span class="badge">{{ .Label }}</span>
+        <span class="ev-group">{{ .GroupName }}</span>
+        <span class="muted small-text">{{ if .Started.IsZero }}not started{{ else }}{{ with .Duration }}took {{ . }} · {{ end }}{{ template "ago" .Started }}{{ end }}</span>
+        {{ with .ID }}<span class="plan-id mono muted" title="Plan {{ . }}">{{ substr 0 8 . }}</span>{{ template "copy" . }}{{ end }}
+        {{ if .Diagram }}
+        <button type="button" class="plan-toggle" data-toggle-plan aria-expanded="false">
+            <span class="when-closed">Diagram</span><span class="when-open">Hide diagram</span>
+            <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg>
+        </button>
+        {{ end }}
+    </div>
+    {{ template "plan_moves" .Actions }}
+    {{ if .Error }}<pre class="text-error">{{ .Error }}</pre>{{ end }}
+    {{ with .Diagram }}<div class="plan-diagram" hidden>{{ template "plan_diagram" . }}</div>{{ end }}
+</li>
+{{ end }}
+
+{{/* "plan_moves" lists the moves of a plan ([]PlanActionView), with the health of the servers. */}}
+{{ define "plan_moves" }}
+<ul class="plan-moves">
+    {{ range . }}
+    <li>
+        <span class="chip">{{ .FloatingIPName }} <span class="mono">{{ .IP }}</span></span>
+        <span class="plan-server lvl-{{ or .FromLevel "unknown" }}"><span class="dot"></span>{{ or .FromServerName "unassigned" }}</span>
+        <svg class="plan-arrow" viewBox="0 0 24 10" aria-label="moves to"><path d="M1 5h20M16 1.5l5 3.5-5 3.5"></path></svg>
+        <span class="plan-server lvl-{{ or .ToLevel "unknown" }}"><span class="dot"></span>{{ .ServerName }}</span>
+    </li>
+    {{ end }}
+</ul>
+{{ end }}
+
+{{/* "simulation" shows what Flipper would do if servers changed health (a Simulation), in a group's card. */}}
+{{ define "simulation" }}
+<div class="sim-head">
+    <strong>Simulator</strong>
+    <span class="muted">Click a server, here or in the diagram, to simulate it failing or recovering. Nothing changes: this runs Flipper's planner on a copy.</span>
+    <button type="button" class="sim-close" data-close-simulator aria-label="Close the simulator">✕</button>
+</div>
+<div class="sim-servers">
+    {{ range .Servers }}<button type="button" class="sim-server lvl-{{ .Level }}" data-sim-server="{{ .ID }}" data-status="{{ or .Was .Status }}" aria-pressed="{{ if .Was }}true{{ else }}false{{ end }}"><span class="dot"></span>{{ .Name }}{{ if .Was }} <span class="sim-was">{{ .Was }} → {{ .Status }}</span>{{ end }}</button>{{ end }}
+</div>
+<p class="sim-result{{ if not .Moves }} muted{{ end }}">{{ .Summary }}{{ if .Moves }} <button type="button" class="link-button" data-toggle-sim-details aria-expanded="false">Details</button>{{ end }}</p>
+{{/* Always there, so the diagram after it keeps its place (and focus) in live updates. */}}
+<div class="sim-details" hidden>{{ with .Moves }}{{ template "plan_moves" . }}{{ end }}</div>
+{{ with .Diagram }}<div class="plan-diagram">{{ template "plan_diagram" . }}</div>{{ end }}
+{{ end }}
+
+{{/* "plan_diagram" draws a plan: floating IPs on the left, the servers involved on the right. */}}
+{{ define "plan_diagram" }}
+<svg class="plan-svg" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Diagram of the plan">
+    {{/* In a group of their own, so live updates keep the boxes after them in place (and focused). */}}
+    <g>{{ range .Edges }}<path class="d-edge d-{{ .Kind }}" d="{{ .Path }}"></path>{{ end }}</g>
+    {{ range .FloatingIPs }}
+    <g class="d-box{{ if .Moved }} d-moved{{ end }}" transform="translate({{ .X }} {{ .Y }})">
+        <title>{{ .Full }}</title>
+        <rect width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <text class="d-title" x="10" y="16">{{ .Label }}</text>
+        <text class="d-sub" x="10" y="30">{{ .Sub }}</text>
+        <circle class="d-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="2.5"></circle>
+    </g>
+    {{ end }}
+    {{ range .Servers }}
+    <g class="d-box d-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})"{{ if $.Simulated }} data-sim-server="{{ .ID }}" role="button" tabindex="0" aria-label="Simulate {{ .Full }} failing or recovering"{{ end }}>
+        <title>{{ .Full }}, {{ .Sub }}{{ if $.Simulated }}. Click to simulate it failing or recovering.{{ end }}</title>
+        <rect width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <circle class="d-dot" cx="13" cy="{{ div .H 2 }}" r="4"></circle>
+        <text class="d-title" x="24" y="16">{{ .Label }}</text>
+        <text class="d-sub" x="24" y="30">{{ .Sub }}</text>
+    </g>
+    {{ end }}
+</svg>
+<p class="graph-legend muted">
+    <span class="legend-line legend-unchanged"></span> not moved
+    <span class="legend-line legend-before"></span> pointed at before
+    <span class="legend-line legend-plan"></span> moved to by the plan
+</p>
+{{ end }}
+
+{{ define "group" }}
+<section class="card group" data-key="group-{{ .ID }}">
+    <div class="group-head">
+        <div class="group-title">
+            <button type="button" class="group-toggle" data-toggle-group aria-expanded="true" aria-label="Collapse {{ .DisplayName }}"></button>
+            <h2>{{ .DisplayName }}</h2>
+            <span class="mono muted">{{ .ID }}</span>
+            <span class="tag">{{ .Provider }}</span>
+            {{ if .ReadOnly }}<span class="tag tag-strong">read-only</span>{{ end }}
+        </div>
+        <span class="badge lvl-{{ .Status.Level }}">{{ .Status.Text }}</span>
+    </div>
+
+    <p class="meta">
+        Polled every {{ .PollInterval }}, last {{ template "ago" .LastPoll }}
+        · monitoring for {{ template "dur" .StartedAt }}
+        {{ with .LastPlan }}
+        · last plan{{ if .Error }} <strong class="text-error">failed</strong>{{ end }} {{ template "ago" .Started }}
+        {{ end }}
+        {{ with .Availability }}
+        · {{ template "availability" . }} of checks passed {{ .Period }}
+        {{ end }}
+    </p>
+
+    {{ if .PollError }}
+    <div class="callout lvl-warn">
+        <strong>Polling the provider is failing</strong> <span class="muted">since {{ template "ago" .PollErrorSince }}</span><br>
+        Changes to servers and floating IPs are not picked up.
+        <pre>{{ .PollError }}</pre>
+    </div>
+    {{ end }}
+
+    {{ if .NotifyError }}
+    <div class="callout lvl-warn">
+        <strong>Sending notifications is failing</strong> <span class="muted">since {{ template "ago" .NotifyErrorSince }}</span><br>
+        Changes are not announced.
+        <pre>{{ .NotifyError }}</pre>
+    </div>
+    {{ end }}
+
+    {{ with .ExpiringCerts }}
+    <div class="callout lvl-warn">
+        <strong>{{ if eq (len .) 1 }}A certificate expires soon{{ else }}Certificates expire soon{{ end }}</strong>
+        <ul>{{ range . }}<li>{{ .Check }} on {{ .Server }}: <span class="cert-text lvl-{{ .Cert.Level }}">{{ .Cert.Title }}</span></li>{{ end }}</ul>
+    </div>
+    {{ end }}
+
+    {{ if .PendingActions }}
+    <div class="callout lvl-warn">
+        <strong>{{ if .ReadOnly }}Would reassign, but the group is read-only{{ else }}Reassigning floating IPs{{ end }}</strong>
+        <ul>{{ range .PendingActions }}<li class="mono">{{ .String }}</li>{{ end }}</ul>
+    </div>
+    {{ end }}
+
+    {{ with .LastPlan }}{{ if .Error }}
+    <div class="callout lvl-error">
+        <strong>The last plan failed</strong> <span class="muted">{{ template "ago" .Started }}</span>
+        <pre>{{ .Error }}</pre>
+    </div>
+    {{ end }}{{ end }}
+
+    {{ if not .HasResources }}
+    <p class="muted">Waiting for the first poll of the provider…</p>
+    {{ else }}
+    <div class="view-graph">{{ template "graph" .Graph }}</div>
+    <div class="view-list">
+    <div class="servers">
+        {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
+    </div>
+
+    {{ if .Unassigned }}
+    <div class="loose">
+        <h3>Unassigned floating IPs</h3>
+        <div class="chips">{{ range .Unassigned }}{{ template "fip" . }}{{ end }}</div>
+    </div>
+    {{ end }}
+    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in both views. */}}
+    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
+    {{ if .Outside }}
+    <div class="loose">
+        <h3>Floating IPs pointed at servers outside this group</h3>
+        <p class="muted small-text">Flipper leaves these alone.</p>
+        <div class="chips">{{ range .Outside }}{{ template "fip" . }}{{ end }}</div>
+    </div>
+    {{ end }}
+    </div>
+
+    <div class="group-foot">
+        {{ if or .Graph.FloatingIPs .Graph.Servers }}
+        <p class="graph-legend muted view-graph">
+            <span class="legend-line"></span> points at
+            <span class="legend-line legend-pending"></span> about to move
+            <span class="legend-line legend-default"></span> default target when all servers are healthy
+        </p>
+        {{ end }}
+        {{ if .Servers }}
+        <button type="button" class="sim-open" data-toggle-simulator aria-expanded="false" title="What if a server fails? Try it without changing anything.">
+            Simulator <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg>
+        </button>
+        {{ end }}
+    </div>
+    {{/* The simulator is filled by the script, and left alone by live updates (data-preserve). */}}
+    <div class="simulator" data-key="sim-{{ .ID }}" data-group="{{ .ID }}" data-preserve hidden></div>
+    {{ end }}
+</section>
+{{ end }}
+
+{{ define "fip" }}
+<span class="chip{{ if .MovingTo }} chip-moving{{ end }}" data-key="fip-{{ .ID }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
+    <span class="chip-name">{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}{{ template "copy" .Name }}</span>
+    <span class="chip-ip"><span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}</span>
+    {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
+    {{ if .DefaultTarget }}<span class="default-target" title="Default target when all servers are healthy: {{ .DefaultTarget }}">default {{ .DefaultTarget }}</span>{{ end }}
+</span>
+{{ end }}
+
+{{ define "server" }}
+<article class="server lvl-{{ .Level }}" data-key="server-{{ .ID }}" data-status-key="{{ .GroupID }}/{{ .ID }}">
+    <div class="server-head">
+        <span class="dot"></span>
+        <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>{{ template "copy" .Name }}
+        <span class="server-status">{{ .Status }}{{ if not .StatusSince.IsZero }} for {{ template "dur" .StatusSince }}{{ end }}</span>
+    </div>
+    <p class="meta mono">
+        {{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · #{{ .ResourceIndex }}{{ end }}
+        {{ with .IPv4 }}· {{ . }}{{ template "copy" . }}{{ end }}
+        {{ with .IPv6 }}· {{ . }}{{ template "copy" . }}{{ end }}
+    </p>
+    {{ with .Availability }}<p class="meta">{{ template "availability" . }} of checks passed {{ .Period }}</p>{{ end }}
+    {{ with .Incidents }}<p class="meta incident-summary lvl-{{ if .Ongoing }}error{{ else }}warn{{ end }}">{{ .Text }}</p>{{ end }}
+
+    <div class="chips">
+        {{ range .FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">No floating IPs</span>{{ end }}
+    </div>
+
+    {{ if .Checks }}
+    <table class="checks">
+        <tbody>
+        {{ range .Checks }}
+        <tr class="lvl-{{ .Level }}" data-key="check-{{ .Key }}">
+            <td class="check-name"><span class="dot" data-check="{{ .Key }}"></span>{{ .DisplayName }}{{ with .IPVersion }} <span class="muted">{{ if eq . "ipv4" }}v4{{ else if eq . "ipv6" }}v6{{ else }}{{ . }}{{ end }}</span>{{ end }}</td>
+            <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
+            <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
+            <td class="check-hist">
+                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+            </td>
+        </tr>
+        {{ if .LastError }}
+        <tr class="check-error" data-key="check-error-{{ .Key }}"><td colspan="4"><code>{{ .LastError }}</code></td></tr>
+        {{ end }}
+        {{/* The certificate only shows here when it needs attention; the detail panel always shows it. */}}
+        {{ $key := .Key }}{{ with .Cert }}{{ if ne .Level "ok" }}
+        <tr class="check-note lvl-{{ .Level }}" data-key="check-cert-{{ $key }}"><td colspan="4"><span class="icon-lock" aria-hidden="true"></span> {{ .Title }}</td></tr>
+        {{ end }}{{ end }}
+        {{ end }}
+        </tbody>
+    </table>
+    {{ else }}
+    <p class="muted small-text">Waiting for health checks…</p>
+    {{ end }}
+    {{ with .Mini }}
+    <div class="server-foot">
+    <button type="button" class="mini-chart" data-open-server data-group="{{ $.GroupID }}" data-server="{{ $.ID }}"
+        aria-label="Show details and latency of {{ $.Name }}">
+        <span class="mini-chart-head"><span>Latency, last {{ .SpanLabel }} · {{ .MaxLabel }} top</span><span class="mini-chart-more">Details →</span></span>
+        <svg class="mini-svg" aria-hidden="true">
+            {{/* The lines are stretched to the width of the card. */}}
+            <svg viewBox="0 0 300 34" preserveAspectRatio="none" width="100%" height="100%">
+                <line class="mini-axis" x1="0" y1="{{ add .Y .H }}" x2="300" y2="{{ add .Y .H }}"></line>
+                {{ range .Series }}
+                {{ if .Area }}<path class="mini-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="mini-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+                {{ end }}
+            </svg>
+            {{/* Failures are diamonds, placed by percentage so the stretching doesn't distort them. */}}
+            {{ range .Series }}{{ range .Points }}{{ if .Failures }}<svg class="mini-fail" data-key="f-{{ .Start.Unix }}" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
+        </svg>
+    </button>
+    </div>
+    {{ end }}
+</article>
+{{ end }}
+
+
+{{ define "graph" }}
+{{ if or .FloatingIPs .Servers }}
+<div class="graph-scroll">
+<svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
+    <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}" data-ends="{{ .Ends }}"></path>{{ end }}</g>
+
+    {{ range .FloatingIPs }}
+    <g class="g-node g-fip lvl-{{ .Level }}{{ if .MovingTo }} g-moving{{ end }}{{ if not .TargetID }} g-unassigned{{ end }}" transform="translate({{ .X }} {{ .Y }})" data-node="fip-{{ .ID }}">
+        <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <path class="g-accent" d="{{ .Accent }}"></path>
+        <text class="g-title" x="14" y="19">{{ .Label }}</text>
+        {{ template "gcopy" (dict "Text" .Name "MaxX" (sub .W 22) "Y" 9) }}
+        <text class="g-sub" x="14" y="36">{{ .Sub.Text }}</text>
+        {{ template "gcopy" (dict "Text" .IP "MaxX" (sub .W 22) "Y" 26) }}
+        <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
+    </g>
+    {{ end }}
+
+    {{ with .Outside }}
+    <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})" data-node="outside">
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <text class="g-title" x="14" y="19">Outside this group</text>
+        <text class="g-sub" x="14" y="36">Flipper leaves these floating IPs alone</text>
+    </g>
+    {{ end }}
+
+    {{ range .Servers }}
+    <g class="g-node g-server lvl-{{ .Level }}" transform="translate({{ .X }} {{ .Y }})" data-node="server-{{ .Server.ID }}"
+        data-status-key="{{ .Server.GroupID }}/{{ .Server.ID }}" data-open-server data-group="{{ .Server.GroupID }}" data-server="{{ .Server.ID }}" role="button" tabindex="0"
+        aria-label="Show details of {{ .Server.Name }}">
+        <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        <path class="g-accent" d="{{ .Accent }}"></path>
+        <circle class="g-dot" cx="18" cy="23" r="5"></circle>
+        {{ if .Server.URL }}
+        <a href="{{ .Server.URL }}"><text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
+        {{ else }}
+        <text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text>
+        {{ end }}
+        {{ template "gcopy" (dict "Text" .Server.Name "MaxX" 280 "Y" 17) }}
+        <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
+        {{ range .Lines }}<text class="g-sub" x="30" y="{{ .Y }}">{{ if ne .Text .Full }}<title>{{ .Full }}</title>{{ end }}{{ .Text }}</text>{{ end }}
+        {{ range .Checks }}
+        <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">
+            <g>
+                <title>{{ .Title }}</title>
+                <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"></circle>
+                <text class="g-check-label" x="{{ add .CX 10 }}" y="{{ add .CY 4 }}">{{ .Label }}</text>
+            </g>
+            {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
+            <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
+            {{ $cy := .CY }}
+            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-key="r-{{ .At.UnixNano }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
+        </g>
+        {{ end }}
+        {{ with .Chart }}
+        <g class="g-chart">
+            <text class="g-chart-label" x="{{ .X }}" y="{{ .LabelY }}">Latency</text>
+            <text class="g-chart-label" x="{{ add .X .W }}" y="{{ .LabelY }}" text-anchor="end">last {{ .SpanLabel }} · {{ .MaxLabel }} top</text>
+            <line class="g-chart-grid" x1="{{ .X }}" y1="{{ .Y }}" x2="{{ add .X .W }}" y2="{{ .Y }}"></line>
+            <line class="g-chart-axis" x1="{{ .X }}" y1="{{ add .Y .H }}" x2="{{ add .X .W }}" y2="{{ add .Y .H }}"></line>
+            {{ range .Series }}
+            <g data-tip-name="{{ .TipName }}">
+                {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+                {{ $color := .Color }}
+                {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="1.8" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+            </g>
+            {{ end }}
+        </g>
+        {{ end }}
+    </g>
+    {{ end }}
+</svg>
+</div>
+{{ else }}
+<p class="muted">Nothing to draw yet.</p>
+{{ end }}
+{{ end }}
+
+
+{{ define "swatch" }}<svg class="swatch" viewBox="0 0 14 6" aria-hidden="true"><line x1="1" y1="3" x2="13" y2="3" stroke="{{ . }}"></line></svg>{{ end }}
+
+{{ define "server_detail" }}
+<div class="detail lvl-{{ .Server.Level }}">
+    <div class="detail-head">
+        <span class="dot"></span>
+        <h2 id="panel-title">{{ if .Server.URL }}<a href="{{ .Server.URL }}">{{ .Server.Name }}</a>{{ else }}{{ .Server.Name }}{{ end }}</h2>{{ template "copy" .Server.Name }}
+    </div>
+    <p class="meta">
+        <strong class="detail-status">{{ .Server.Status }}</strong>{{ if not .Server.StatusSince.IsZero }} for {{ template "dur" .Server.StatusSince }}{{ end }}
+        · {{ .GroupName }}{{ if .ReadOnly }} (read-only){{ end }}
+    </p>
+
+    <dl class="facts">
+        <div><dt>Location</dt><dd>{{ .Server.Location }} / {{ .Server.NetworkZone }}</dd></div>
+        <div><dt>Resource index</dt><dd>{{ if ge .Server.ResourceIndex 0 }}{{ .Server.ResourceIndex }}{{ else }}none{{ end }}</dd></div>
+        {{ with .Server.IPv4 }}<div><dt>IPv4</dt><dd class="mono">{{ . }}{{ template "copy" . }}</dd></div>{{ end }}
+        {{ with .Server.IPv6 }}<div><dt>IPv6</dt><dd class="mono">{{ . }}{{ template "copy" . }}</dd></div>{{ end }}
+        <div><dt>ID</dt><dd class="mono">{{ .Server.ID }}{{ template "copy" .Server.ID }}</dd></div>
+        {{ with .Server.Availability }}<div><dt>Checks passed {{ .Period }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}
+        {{ with .Week }}{{ if or (not $.Server.Availability) (ne .Span $.Server.Availability.Span) }}<div><dt>Checks passed {{ .Period }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}{{ end }}
+    </dl>
+
+    <h3>Floating IPs</h3>
+    <div class="chips">{{ range .Server.FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">None point at this server.</span>{{ end }}</div>
+    {{ if .Incoming }}
+    <div class="callout lvl-warn"><strong>Moving to this server{{ if .ReadOnly }} (if the group weren't read-only){{ end }}</strong>
+        <ul>{{ range .Incoming }}<li class="mono">{{ .String }}</li>{{ end }}</ul></div>
+    {{ end }}
+    {{ if .Outgoing }}
+    <div class="callout lvl-warn"><strong>Moving away from this server{{ if .ReadOnly }} (if the group weren't read-only){{ end }}</strong>
+        <ul>{{ range .Outgoing }}<li class="mono">{{ .String }}</li>{{ end }}</ul></div>
+    {{ end }}
+
+    <div class="detail-chart-head">
+        <h3>Latency</h3>
+        <div class="chart-controls">
+            <button type="button" class="chart-time-toggle" data-toggle-chart-time aria-pressed="false"
+                title="Show clock times" aria-label="Show clock times on the time axis"></button>
+            <div class="tabs" role="tablist" aria-label="Period">
+                {{ $current := .Range }}
+                {{ range .Ranges }}<button type="button" role="tab" data-chart-range="{{ . }}" aria-selected="{{ eq . $current }}">{{ . }}</button>{{ end }}
+            </div>
+        </div>
+    </div>
+    {{ with .Chart }}
+    {{ $c := . }}
+    <svg class="large-chart" viewBox="0 0 560 206" role="img" aria-label="Latency of the health checks over the last {{ .SpanLabel }}">
+        {{ range .YTicks }}
+        <line class="g-chart-grid" x1="{{ $c.X }}" y1="{{ printf "%.1f" .Pos }}" x2="{{ add $c.X $c.W }}" y2="{{ printf "%.1f" .Pos }}"></line>
+        <text class="axis-label" x="{{ sub $c.X 8 }}" y="{{ add .Pos 4 }}" text-anchor="end">{{ .Label }}</text>
+        {{ end }}
+        {{ range .XTicks }}
+        <text class="axis-label" x="{{ printf "%.1f" .Pos }}" y="{{ add $c.Y $c.H 18 }}" text-anchor="middle" data-at="{{ template "iso" .At }}" data-ago-label="{{ .Label }}">{{ .Label }}</text>
+        {{ end }}
+        {{ range .Series }}
+        <g data-tip-name="{{ .TipName }}">
+            {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
+                {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+            {{ $color := .Color }}
+            {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="3" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+        </g>
+        {{ end }}
+    </svg>
+    <p class="legend">
+        {{ range .Series }}<span>{{ template "swatch" .Color }} {{ .Label }}</span>{{ end }}
+        <span class="muted">Average latency {{ $.RangePer }}, failures as red diamonds along the top.</span>
+    </p>
+    {{ else }}
+    <p class="muted">No results in the last {{ .Range }}.</p>
+    {{ end }}
+
+    <h3>Last 7 days</h3>
+    {{/* The share of check results that passed per hour, and the periods the server was unhealthy. */}}
+    <div class="uptime" data-tip-name="{{ .Server.Name }}" role="img" aria-label="Checks passed per hour over the last 7 days">
+        {{- range .Uptime.Cells }}<i class="lvl-{{ .Level }}" data-tip data-kind="uptime" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-title="{{ .Title }}"></i>{{ end -}}
+    </div>
+    <div class="uptime-axis"><span>7 days ago</span><span>now</span></div>
+    {{ if .Incidents }}
+    <ol class="incidents">
+        {{ range .Incidents }}
+        <li class="incident lvl-{{ if .Ongoing }}error{{ else }}warn{{ end }}">
+            <time class="mono" datetime="{{ template "iso" .Start }}" data-clock>{{ .Start.UTC.Format "15:04:05" }} UTC</time>
+            <span class="incident-text">{{ if .Ongoing }}Unhealthy for {{ .Duration }}, still is{{ else }}Unhealthy for {{ .Duration }}{{ end }}</span>
+            {{ with .Failing }}<span class="incident-failing">{{ join "; " . }}</span>{{ end }}
+        </li>
+        {{ end }}
+    </ol>
+    {{ else }}
+    <p class="muted incidents-none">No incidents in the last 7 days.</p>
+    {{ end }}
+
+    <h3>Checks</h3>
+    {{ range .Checks }}
+    {{/* A check that is failing but not unhealthy yet shows as a warning. */}}
+    {{ $level := .Level }}{{ if eq .Streak.Level "warn" }}{{ $level = "warn" }}{{ end }}
+    <div class="detail-check lvl-{{ $level }}" data-key="check-{{ .Key }}">
+        <div class="detail-check-head">
+            {{ template "swatch" .Color }}
+            <span class="dot" data-check="{{ .Key }}"></span>
+            <strong>{{ .DisplayName }}</strong>{{ with .IPVersion }} <span class="muted">{{ . }}</span>{{ end }}
+            <span class="check-pill">{{ if eq .State "healthy" }}✓ healthy{{ else if eq .State "unhealthy" }}✕ unhealthy{{ else }}… {{ .State }}{{ end }}</span>
+        </div>
+        {{ with .Config }}<p class="check-endpoint mono">{{ .Method }} {{ .Type }}://{{ if .Host }}{{ .Host }}{{ else }}&lt;server IP&gt;{{ end }}:{{ .Port }}{{ .Path }}</p>{{ end }}
+
+        <div class="check-tiles">
+            <div class="tile{{ if .LastError }} lvl-error{{ else if not .LastRun.IsZero }} lvl-ok{{ end }}">
+                <span class="tile-label">Last result</span>
+                <span class="tile-value">{{ if .LastRun.IsZero }}–{{ else if .LastError }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ else }}✓ {{ .Latency }}{{ end }}</span>
+                <span class="tile-caption">{{ if .LastRun.IsZero }}not run yet{{ else }}{{ if and .StatusCode (not .LastError) }}HTTP {{ .StatusCode }} · {{ end }}{{ template "ago" .LastRun }}{{ end }}</span>
+            </div>
+            {{ if .Streak.Text }}
+            <div class="tile lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">
+                <span class="tile-label">Streak</span>
+                <span class="tile-value">{{ .Streak.Text }}</span>
+                <span class="tile-caption">{{ .Streak.Caption }}</span>
+            </div>
+            {{ end }}
+            {{ with .Availability }}
+            <div class="tile lvl-{{ .Level }}" title="{{ .Passed }} of {{ .Count }} checks passed">
+                <span class="tile-label">Passed</span>
+                <span class="tile-value">{{ .Percent }}</span>
+                <span class="tile-caption">{{ .Period }}</span>
+            </div>
+            {{ end }}
+            {{ with .Cert }}
+            <div class="tile lvl-{{ .Level }}" title="{{ .Title }}">
+                <span class="tile-label"><span class="icon-lock" aria-hidden="true"></span>Certificate</span>
+                <span class="tile-value">{{ .Left }}</span>
+                <span class="tile-caption">{{ if eq .Left "expired" }}needs renewing{{ else }}until it expires{{ end }}</span>
+            </div>
+            {{ end }}
+        </div>
+
+        {{ if .LastError }}<pre class="check-error-box">{{ .LastError }}</pre>{{ end }}
+
+        <span class="hist detail-hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+        {{ template "results" . }}
+
+        {{ with .Config }}
+        <p class="check-settings">
+            <span>Every {{ .Interval }}</span>
+            <span>{{ .Timeout }} timeout</span>
+            <span>healthy after {{ .Rise }} {{ if eq .Rise 1 }}pass{{ else }}passes{{ end }}</span>
+            <span>unhealthy after {{ .Fall }} {{ if eq .Fall 1 }}failure{{ else }}failures{{ end }}</span>
+        </p>
+        {{ end }}
+    </div>
+    {{ end }}
+
+    {{ if .Results }}
+    <h3>Recent results</h3>
+    <table class="results">
+        <thead><tr><th>Time</th><th>Check</th><th>Result</th><th>Run</th></tr></thead>
+        <tbody>
+        {{ range .Results }}
+        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}" data-check-name="{{ .Check }}" data-outcome="{{ if .OK }}ok{{ else }}failed {{ .StatusCode }}{{ end }}">
+            <td class="mono"><time datetime="{{ template "iso" .At }}" data-clock>{{ .At.UTC.Format "15:04:05" }} UTC</time></td>
+            <td>{{ template "swatch" .Color }} {{ .Check }}</td>
+            <td class="result" {{ if .Error }}title="{{ .Error }}"{{ end }}>{{ if .OK }}✓ {{ .Latency }}{{ else }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ end }}</td>
+            <td class="muted">{{ .Streak }}</td>
+        </tr>
+        {{ end }}
+        </tbody>
+    </table>
+    {{ end }}
+</div>
+{{ end }}

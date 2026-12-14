@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/gzuidhof/flipper/notification"
 	"github.com/gzuidhof/flipper/provider/mock"
 	"github.com/gzuidhof/flipper/resource"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMonitorWatch_BlocksUntilContextCancelled(t *testing.T) {
@@ -55,4 +58,31 @@ func TestMonitorWatch_BlocksUntilContextCancelled(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Watch() did not return after context cancellation")
 	}
+}
+
+type failingNotifier struct{}
+
+func (failingNotifier) Notify(context.Context, string) error { return errors.New("webhook 500") }
+
+type notifiedHooks struct {
+	NoopHooks
+	errs []error
+}
+
+func (h *notifiedHooks) Notified(_ string, err error) { h.errs = append(h.errs, err) }
+
+func TestNotificationsAreReported(t *testing.T) {
+	t.Parallel()
+	cfg := cfgmodel.GroupConfig{ID: "g", DisplayName: "Group", Provider: "mock"}
+	group := NewGroup(cfg, mock.NewProvider(), slog.Default(), failingNotifier{})
+	hooks := &notifiedHooks{}
+	group.setHooks(hooks)
+	group.setHooks(hooks) // Setting the hooks again doesn't report twice.
+
+	err := group.notifier.Notify(context.Background(), "hello")
+	require.Error(t, err)
+	assert.Equal(t, []error{err}, hooks.errs)
+	// The healthkeeper sends notifications too.
+	_ = group.healthkeeper.notifier.Notify(context.Background(), "hello")
+	assert.Len(t, hooks.errs, 2)
 }

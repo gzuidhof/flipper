@@ -91,7 +91,7 @@ func (c *Stateful[ResultType]) updateRiseAndFall(success bool) {
 
 // Start the stateful health check. It will run the check every interval until the context is cancelled.
 // The index can be used to identify this check in a multi-check setup (which is the most common use case for this).
-// The caller is responsible for closing the update channel.
+// It stops sending updates once the context is done.
 func (c *Stateful[ResultType]) Start(ctx context.Context, updateChan chan<- StatefulUpdate[ResultType]) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -118,10 +118,9 @@ func (c *Stateful[ResultType]) Start(ctx context.Context, updateChan chan<- Stat
 				Fall: c.fallCount,
 			}
 
-			if ctx.Err() != nil {
+			if !send(ctx, updateChan, update) {
 				return
 			}
-			updateChan <- update
 		}
 	}
 }

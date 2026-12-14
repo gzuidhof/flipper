@@ -20,6 +20,7 @@ type Group struct {
 	logger   *slog.Logger
 	provider resource.Provider
 	notifier notification.Notifier
+	hooks    Hooks
 
 	watcher      *ResourcesWatcher
 	healthkeeper *HealthKeeper
@@ -46,10 +47,25 @@ func NewGroup(
 		watcher:  watcher,
 		logger:   logger,
 		notifier: notifier,
+		hooks:    NoopHooks{},
 
 		healthkeeper: healthkeeper,
 		provider:     provider,
 	}
+}
+
+func (g *Group) setHooks(h Hooks) {
+	g.hooks = h
+	g.watcher.hooks = h
+	g.healthkeeper.hooks = h
+
+	// Report whether notifications could be sent.
+	notifier := g.notifier
+	if hooked, ok := notifier.(hookedNotifier); ok {
+		notifier = hooked.next
+	}
+	g.notifier = hookedNotifier{next: notifier, hooks: h, groupID: g.cfg.ID}
+	g.healthkeeper.notifier = g.notifier
 }
 
 func (g *Group) executePlan(ctx context.Context, logger *slog.Logger, state plan.State, actionPlan plan.Plan) error {
@@ -119,13 +135,13 @@ func (g *Group) Start(ctx context.Context) error {
 			" will be sent."
 	}
 
+	g.hooks.GroupStarted(g.cfg)
 	_ = g.notifier.Notify(ctx, msg)
 
 	updateChan := make(chan ResourceUpdate, 16)
 	errChan := make(chan error, 16)
 
 	actionChan := make(chan HealthKeeperAction)
-	defer close(actionChan)
 
 	g.logger.DebugContext(ctx, "Starting resource watcher.")
 	go g.watcher.Start(ctx, updateChan, errChan)
@@ -138,12 +154,6 @@ func (g *Group) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case err := <-errChan:
-			if err == nil {
-				// This should not happen, but it seems like it can happen during a graceful shutdown?!
-				// Can anybody explain how this is possible?
-				// g.logger.InfoContext(ctx, "Received nil error from resources watcher.")
-				continue
-			}
 			// If this happens once or twice, it's not a big deal. It only means that if there were any changes
 			// to the resources being watched (servers, floating IPs) they would not be picked up.
 			g.logger.ErrorContext(ctx, "Error in resources watcher update.",
@@ -174,7 +184,10 @@ func (g *Group) Start(ctx context.Context) error {
 				notificationtemplate.RenderPlanExecution(g.cfg, action.State, action.Plan),
 			)
 
+			g.hooks.PlanStarted(g.cfg.ID, action.Plan)
+			planStarted := time.Now()
 			err := g.executePlan(ctx, logger, action.State, action.Plan)
+			g.hooks.PlanExecuted(g.cfg.ID, action.Plan, planStarted, err)
 			if err != nil {
 				_ = g.notifier.Notify(ctx,
 					fmt.Sprintf("💥 Failed to execute plan `%s` for group **%s** (`%s`).\n",

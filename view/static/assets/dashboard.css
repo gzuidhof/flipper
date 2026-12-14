@@ -1,0 +1,1041 @@
+/* Styles of the live dashboard. The page layout and header come from styles.css. */
+
+/* ---- Tokens ---- */
+
+:root {
+    --ok: #15803d;
+    --ok-bg: #ecfdf3;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --error: #b91c1c;
+    --error-bg: #fef2f2;
+    --unknown: #6b7280;
+    --unknown-bg: #f4f4f5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --clock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.5V8l2.5 1.5'/%3E%3C/svg%3E");
+    --lock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.5'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E");
+    --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5'/%3E%3C/svg%3E");
+
+    /* The color of the current element's level, set by the .lvl-* classes below. */
+    --lvl: var(--unknown);
+    --lvl-bg: var(--unknown-bg);
+}
+
+/* Status colors in the dark theme; the neutral colors are in styles.css. */
+:root[data-theme="dark"] {
+    --ok: #4ade80;
+    --ok-bg: #11291b;
+    --warn: #fbbf24;
+    --warn-bg: #2b2210;
+    --error: #f87171;
+    --error-bg: #301719;
+    --unknown: #a1a1aa;
+    --unknown-bg: #27272a;
+}
+
+/* Levels: health statuses map to ok, error and unknown, event levels to info, success, warning and error. */
+.dash .lvl-ok, .dash .lvl-success { --lvl: var(--ok); --lvl-bg: var(--ok-bg); }
+.dash .lvl-warn, .dash .lvl-warning { --lvl: var(--warn); --lvl-bg: var(--warn-bg); }
+.dash .lvl-error { --lvl: var(--error); --lvl-bg: var(--error-bg); }
+.dash .lvl-unknown, .dash .lvl-info { --lvl: var(--unknown); --lvl-bg: var(--unknown-bg); }
+
+/* ---- Base ---- */
+
+.dash {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1.25em 1em 3em;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+/* Numbers change while you look: digits of equal width, so text doesn't move when they change, and room for a few
+   more characters where text follows them. */
+.dash, .tip, .live { font-variant-numeric: tabular-nums; }
+.dash time[data-ago] { display: inline-block; min-width: 8ch; } /* "just now", "59s ago", "59m ago" */
+.dash time[data-ago="dur"] { min-width: 6ch; } /* "59s", "59m", "23h 59m" */
+.availability { display: inline-block; min-width: 5ch; } /* "99.9%" */
+.dash a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.dash a:hover { text-decoration-color: currentColor; }
+.dash h2 { font-size: 1.05rem; }
+.dash h3 { font-size: 0.9rem; }
+.dash pre, .dash code, .dash .mono { font-family: var(--mono); font-size: 0.8rem; }
+.dash pre { white-space: pre-wrap; word-break: break-word; margin-top: 0.4em; }
+.dash .muted { color: var(--muted); }
+.dash .small-text { font-size: 0.8rem; }
+.dash .text-error { color: var(--error); }
+
+.dash .dot {
+    display: inline-block;
+    flex: none;
+    width: 0.6em;
+    height: 0.6em;
+    border-radius: 50%;
+    background: var(--lvl);
+}
+.badge {
+    flex: none;
+    padding: 0.15em 0.6em;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    background: var(--lvl-bg);
+    color: var(--lvl);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+.tag {
+    padding: 0.05em 0.45em;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+.tag-strong { color: var(--ink); border-color: var(--ink); }
+.link-button {
+    margin-top: 0.6em;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8rem;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+/* ---- Header controls: live status and view switcher ---- */
+
+.live {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+    height: 1.9rem;
+    padding: 0 0.65em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.live-dot { width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--unknown); }
+.live[data-state="on"] { color: var(--ok); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
+.live[data-state="on"] .live-dot { background: var(--ok); animation: live-pulse 2s infinite; }
+.live[data-state="off"] { color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 28%, transparent); }
+.live[data-state="off"] .live-dot { background: var(--warn); }
+@keyframes live-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); }
+    70% { box-shadow: 0 0 0 0.45em color-mix(in srgb, var(--ok) 0%, transparent); }
+    100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 0%, transparent); }
+}
+
+.mode { display: inline-flex; height: 1.9rem; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.mode button {
+    padding: 0 0.7em;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.mode button:hover { color: var(--ink); }
+.mode button[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.mode button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+/* ---- Page: overview, group cards and notices ---- */
+
+.overview {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5em 1.5em;
+    margin-bottom: 1.25em;
+    padding: 0.7em 1em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.overall { display: flex; align-items: center; gap: 0.55em; }
+.overall h2 { font-size: 1rem; font-weight: 600; }
+.overview.lvl-error .overall h2, .overview.lvl-warn .overall h2 { color: var(--lvl); }
+.stats { display: flex; flex-wrap: wrap; gap: 0.25em 1.25em; list-style: none; color: var(--muted); font-size: 0.85rem; }
+.stats strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.stats .lvl-warn strong { color: var(--warn); }
+
+.card {
+    margin-bottom: 1.25em;
+    padding: 1.1em 1.25em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+}
+.group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; }
+/* The group's status hangs from the top edge of its card, like a bookmark. It stays in the header's layout (pulled
+   up over the card's padding and border), so a long group name can't run under it. */
+.group-head > .badge {
+    margin-top: calc(-0.99rem - 1px); /* The card's top padding (1.1em of its 0.9rem text) and border. */
+    padding: 0.45em 0.75em 0.35em;
+    border-top: none;
+    border-radius: 0 0 6px 6px;
+    box-shadow: 0 2px 4px -2px color-mix(in srgb, var(--lvl) 35%, transparent);
+}
+.group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.6em; }
+
+/* Groups collapse to their header. */
+.group-toggle {
+    align-self: center;
+    width: 1.4em;
+    height: 1.4em;
+    margin-right: -0.2em;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+.group-toggle::before {
+    content: "";
+    display: block;
+    width: 0.42em;
+    height: 0.42em;
+    margin: auto;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-20%) rotate(45deg);
+    transition: transform 150ms ease;
+}
+.group[data-collapsed] .group-toggle::before { transform: rotate(-45deg); }
+.group-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.group-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.group[data-collapsed] > :not(.group-head) { display: none; }
+.meta { margin-top: 0.3em; color: var(--muted); font-size: 0.8rem; }
+
+.callout {
+    margin-top: 0.9em;
+    padding: 0.6em 0.85em;
+    border: 1px solid color-mix(in srgb, var(--lvl) 30%, transparent);
+    border-radius: 6px;
+    background: var(--lvl-bg);
+    font-size: 0.85rem;
+}
+.callout strong { color: var(--lvl); }
+.callout ul { margin: 0.35em 0 0 1.2em; }
+
+/* The view switcher shows one of the two views of every group. */
+.dash[data-mode="list"] .view-graph,
+.dash[data-mode="graph"] .view-list { display: none; }
+
+/* ---- List view ---- */
+
+.servers {
+    display: grid;
+    /* At most two cards in a row within the page's width, so each has room for its checks. */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+    gap: 0.9em;
+    margin-top: 1em;
+}
+.server {
+    /* A column, so the chart at the bottom lines up across the cards of a row. */
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0.85em 0.95em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.server.lvl-error { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
+.server-head { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
+.server-head h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-status { flex: none; margin-left: auto; color: var(--lvl); font-size: 0.78rem; font-weight: 600; }
+.server .meta { overflow-wrap: anywhere; font-size: 0.75rem; }
+.server-foot { margin-top: auto; padding-top: 0.7em; }
+.loose { margin-top: 1.1em; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.35em; margin-top: 0.6em; }
+.chip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.4em;
+    padding: 0.15em 0.55em;
+    border-radius: 4px;
+    background: var(--surface-2);
+    font-size: 0.8rem;
+}
+.chip .mono { color: var(--muted); font-size: 0.75rem; }
+.chip-moving { background: var(--warn-bg); outline: 1px dashed var(--warn); }
+.moving { color: var(--warn); font-weight: 600; }
+.default-target { color: var(--muted); font-size: 0.75rem; }
+
+.checks { width: 100%; margin-top: 0.7em; border-collapse: collapse; table-layout: fixed; font-size: 0.8rem; }
+.checks td { padding: 0.3em 0; border-top: 1px solid var(--line); vertical-align: middle; }
+.check-name { display: flex; align-items: center; gap: 0.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-latency { width: 7.5ch; padding-right: 0.6em !important; color: var(--lvl); text-align: right; } /* "999 ms" */
+.check-streak { width: 8ch; color: var(--lvl); font-size: 0.75rem; white-space: nowrap; } /* "✕ 12/40", "✓ 999" */
+.check-hist { width: 30%; }
+.checks .check-error td { padding-top: 0; border-top: none; color: var(--error); overflow-wrap: anywhere; }
+.checks .check-note td { padding-top: 0; border-top: none; color: var(--lvl); font-size: 0.75rem; overflow-wrap: anywhere; }
+.check-note .icon-lock { display: inline-block; vertical-align: -0.1em; }
+/* An address and its copy button wrap together. */
+.chip-ip { display: inline-flex; align-items: baseline; white-space: nowrap; }
+
+/* Availability and certificates: only colored when they need attention. */
+.availability { color: var(--fg); font-weight: 600; }
+.availability.lvl-warn, .availability.lvl-error { color: var(--lvl); }
+.cert-text.lvl-warn, .cert-text.lvl-error { color: var(--lvl); font-weight: 600; }
+
+/* History bars: one per past result, newest on the right. Also used in the detail panel. */
+.hist { display: flex; justify-content: flex-end; gap: 1px; height: 1.1em; }
+.hist i { flex: 0 1 4px; min-width: 2px; border-radius: 1px; background: var(--ok); opacity: 0.75; }
+.hist i.bad { background: var(--error); opacity: 1; }
+.hist i:hover { opacity: 1; outline: 1px solid var(--ink); }
+
+/* The mini latency chart, which opens the detail panel. */
+.mini-chart {
+    display: block;
+    width: 100%;
+    padding: 0.4em 0.5em 0.3em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.mini-chart:hover { border-color: var(--faint); }
+.mini-chart:hover .mini-chart-more { color: var(--ink); }
+.mini-chart:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.mini-chart-head { display: flex; justify-content: space-between; gap: 1em; color: var(--muted); font-size: 0.72rem; }
+.mini-svg { display: block; width: 100%; height: 34px; margin-top: 0.2em; overflow: visible; }
+/* The mini chart is stretched to its card, so strokes must not scale with it. */
+.mini-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.mini-axis { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.mini-fail { overflow: visible; }
+.mini-fail path { fill: var(--error); stroke: var(--bg); stroke-width: 1; }
+
+/* ---- Graph view ---- */
+
+.view-graph { margin-top: 1em; }
+.graph-scroll { overflow-x: auto; }
+.graph { display: block; width: 100%; min-width: 620px; height: auto; font-family: inherit; }
+
+.g-edge { fill: none; stroke: var(--lvl); stroke-width: 2; opacity: 0.55; }
+.g-edge.g-pending { stroke-dasharray: 6 5; opacity: 1; }
+/* The thin, faint line to a floating IP's default target, while it points elsewhere. */
+.g-edge.g-default { stroke: var(--faint); stroke-width: 1; opacity: 0.45; }
+
+.g-box { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+.g-node.lvl-error .g-box { stroke: var(--error); }
+.g-accent, .g-dot, .g-port { fill: var(--lvl); }
+.g-unassigned .g-box, .g-outside .g-box { fill: var(--surface); stroke-dasharray: 4 3; }
+.g-moving .g-box { fill: var(--warn-bg); stroke: var(--warn); }
+.g-title { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.g-sub { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+.g-status { fill: var(--lvl); font-size: 11px; font-weight: 600; }
+.graph a:hover .g-title { text-decoration: underline; }
+
+/* Server nodes open the detail panel. */
+.g-server { cursor: pointer; }
+.g-server:hover .g-box { stroke: var(--faint); }
+.g-server.lvl-error:hover .g-box { stroke: var(--error); stroke-width: 1.5; }
+.g-server:focus { outline: none; }
+.g-server:focus-visible .g-box { stroke: var(--ink); stroke-width: 2; }
+
+/* Check rows in server nodes: label, streak, chart color and history bubbles. */
+.g-check-label { fill: var(--text-2); font-size: 11px; }
+.g-check.lvl-error .g-check-label { fill: var(--error); }
+.g-streak { fill: var(--lvl); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
+.g-swatch { stroke-width: 2.5; stroke-linecap: round; }
+/* The transparent stroke makes the bubbles easier to hover. */
+.g-bubble { fill: var(--ok); stroke: transparent; stroke-width: 5; opacity: 0.6; cursor: default; }
+.g-bubble-bad { fill: var(--error); opacity: 1; }
+.g-bubble:hover { opacity: 1; filter: brightness(0.75); }
+
+.graph-legend { display: flex; align-items: center; gap: 0.5em; margin-top: 0.5em; font-size: 0.75rem; }
+.legend-line { display: inline-block; width: 22px; border-top: 2px solid var(--muted); }
+.legend-line.legend-pending { margin-left: 1em; border-top: 2px dashed var(--warn); }
+.legend-line.legend-default { margin-left: 1em; border-top: 1px solid color-mix(in srgb, var(--faint) 60%, transparent); }
+
+/* ---- Latency charts: in graph nodes and the detail panel ---- */
+
+.g-chart-label, .axis-label { fill: var(--muted); font-size: 10px; }
+.axis-label { font-size: 11px; }
+.g-chart-grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.g-chart-axis { stroke: var(--line); }
+.g-chart-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; opacity: 0.85; }
+/* A very light fill under the lines. */
+.g-chart-area, .mini-area { stroke: none; opacity: 0.07; }
+/* The transparent stroke makes the points easier to hover. */
+.g-chart-pt { stroke: transparent; stroke-width: 6; opacity: 0.9; }
+.g-chart-pt:hover { filter: brightness(0.75); }
+/* Failed results are small red diamonds along the top. */
+.g-chart-fail { fill: var(--error); stroke: var(--bg); stroke-width: 1; paint-order: stroke; }
+.g-chart-fail:hover { filter: brightness(0.8); }
+
+.large-chart { display: block; width: 100%; height: auto; }
+.detail-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 1.5em 0 0.5em; }
+.chart-controls { display: flex; align-items: center; gap: 0.4em; }
+/* Switches the time axis between how long ago and clock times. */
+.chart-time-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+}
+.chart-time-toggle::before {
+    content: "";
+    width: 1em;
+    height: 1em;
+    background: currentColor;
+    -webkit-mask: var(--clock-icon) center / contain no-repeat;
+    mask: var(--clock-icon) center / contain no-repeat;
+}
+.chart-time-toggle:hover { color: var(--ink); }
+.chart-time-toggle[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.chart-time-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.detail .detail-chart-head h3 { margin: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.3em; font-size: 0.78rem; }
+.legend span { display: inline-flex; align-items: center; gap: 0.35em; }
+.swatch { flex: none; width: 14px; height: 6px; }
+.swatch line { stroke-width: 3; stroke-linecap: round; }
+
+/* ---- Activity log: all events (the latest 10, expandable) and plans, in tabs ---- */
+
+.activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5em 1em; }
+.tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.tabs button {
+    padding: 0.15em 0.7em;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.tab-count { margin-left: 0.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dash[data-activity-tab="plans"] .activity-all,
+.dash:not([data-activity-tab="plans"]) .activity-plans { display: none; }
+
+.plans { margin-top: 0.6em; list-style: none; }
+.plan { padding: 0.75em 0; border-top: 1px solid var(--line); }
+.plan:first-child { border-top: none; }
+.plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.6em; margin-bottom: 0.45em; }
+.plan-id { font-size: 0.72rem; }
+.plan .badge { padding: 0.1em 0.45em; border-radius: 4px; }
+
+/* The moves of a plan: floating IP, from server, to server. */
+.plan-moves { display: grid; gap: 0.3em; list-style: none; }
+.plan-moves li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.55em; }
+.plan-server { display: inline-flex; align-items: center; gap: 0.35em; font-size: 0.8rem; }
+.plan-server.lvl-error { color: var(--error); }
+/* The diagram of a plan, behind a toggle. */
+.plan-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    margin-left: auto;
+    padding: 0.1em 0.55em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+.plan-toggle:hover { border-color: var(--faint); color: var(--ink); }
+.plan-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.plan-toggle svg { width: 0.6em; height: 0.6em; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 150ms; }
+.plan[data-open] .plan-toggle svg { transform: rotate(180deg); }
+.plan[data-open] .when-closed, .plan:not([data-open]) .when-open { display: none; }
+
+.plan-diagram { margin-top: 0.6em; padding: 0.5em 0.6em 0.3em; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+/* Drawn at its natural size, so its text matches the page; it only shrinks on narrow screens. */
+.plan-svg { display: block; width: 100%; max-width: 700px; height: auto; }
+.d-box rect { fill: var(--bg); stroke: var(--line); }
+.d-server.lvl-error rect { stroke: color-mix(in srgb, var(--error) 45%, transparent); }
+.d-title { fill: var(--fg); font-size: 12px; font-weight: 600; }
+.d-sub { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.d-server .d-sub { font-family: inherit; }
+.d-dot { fill: var(--lvl); }
+.d-port { fill: var(--faint); }
+/* The moves take the plan's color, the lines they replace are dashed, the rest is faint. */
+.d-edge { fill: none; }
+.d-moved rect { stroke: var(--lvl); stroke-width: 1.5; }
+.d-edge.d-moved { stroke: var(--lvl); stroke-width: 2; }
+.d-edge.d-before { stroke: var(--faint); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.8; }
+.d-edge.d-unchanged { stroke: var(--faint-2); stroke-width: 1.5; }
+.legend-line.legend-unchanged { border-top: 1.5px solid var(--faint-2); }
+.legend-line.legend-before { margin-left: 1em; border-top: 1.5px dashed var(--faint); }
+.legend-line.legend-plan { margin-left: 1em; border-top: 2px solid var(--lvl); }
+
+.plan-arrow { width: 22px; height: 10px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+
+.events { margin-top: 0.6em; list-style: none; }
+.event {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    align-items: baseline;
+    gap: 0.75em;
+    padding: 0.45em 0;
+    border-top: 1px solid var(--line);
+}
+.event:first-child { border-top: none; }
+.ev-time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.ev-dot { align-self: start; width: 0.5em; height: 0.5em; margin-top: 0.45em; border-radius: 50%; background: var(--lvl); }
+.ev-body { min-width: 0; overflow-wrap: anywhere; } /* Long addresses in messages wrap. */
+.ev-group { margin-right: 0.4em; font-weight: 600; }
+.event.lvl-error .ev-msg, .event.lvl-warning .ev-msg { color: var(--lvl); }
+.ev-detail { color: var(--muted); }
+
+/* The collapsed log shows the first 10 events: by position until the script runs, then the first 10 that match the
+   filter (it marks the rest .ev-more). */
+.dash[data-activity="collapsed"]:not([data-activity-ready]) .events > li:nth-child(n+11),
+.dash[data-activity="collapsed"] .events > li.ev-more,
+.filtered-out { display: none !important; }
+.activity-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.9em; margin-left: auto; font-size: 0.78rem; }
+.activity-filter select {
+    max-width: 14em;
+    height: 1.9rem;
+    padding: 0 0.4em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+.activity-filter .check { display: inline-flex; align-items: center; gap: 0.35em; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.activity-note { margin-top: 0.4em; }
+.events-none { margin-top: 0.6em; font-size: 0.85rem; }
+.ev-server { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 2px; }
+.ev-server:hover { text-decoration-color: currentColor; }
+.activity-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5em 1em; }
+.activity-all-link { margin-top: 0.6em; font-size: 0.8rem; }
+.back { margin-bottom: 0.9em; font-size: 0.85rem; }
+.pager { display: flex; justify-content: space-between; margin-top: 0.8em; font-size: 0.85rem; }
+.dash[data-activity="all"] .when-collapsed,
+.dash[data-activity="collapsed"] .when-expanded { display: none; }
+
+/* ---- Detail panel, sliding in from the right ---- */
+
+body.panel-open { overflow: hidden; }
+.panel { position: fixed; inset: 0; z-index: 20; }
+.panel-backdrop { position: absolute; inset: 0; background: var(--backdrop); animation: panel-fade 150ms ease-out; }
+.panel-sheet {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(620px, 100vw);
+    overflow-y: auto;
+    padding: 1.25em 1.4em 2.5em;
+    background: var(--bg);
+    box-shadow: -8px 0 30px var(--shadow);
+    animation: panel-slide 180ms ease-out;
+}
+/* The panel's buttons are a bar along the top, so they don't cover its content when it scrolls. */
+.panel-actions {
+    position: sticky;
+    top: -1.25em; /* The sheet's top padding: stick to its very top. */
+    z-index: 2;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4em;
+    margin: -1.25em -1.4em 0.25em;
+    padding: 0.6em 1.4em;
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
+    backdrop-filter: blur(4px);
+}
+.panel-link {
+    height: 2em;
+    padding: 0 0.7em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+.panel-link:hover { border-color: var(--ink); }
+.panel-close {
+    width: 2em;
+    height: 2em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    font: inherit;
+    cursor: pointer;
+}
+.panel-close:hover { border-color: var(--ink); }
+/* Previous and next server, on the left. */
+.panel-step {
+    width: 2em;
+    height: 2em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.panel-step:hover { border-color: var(--ink); }
+.panel-step + .panel-step { margin-right: auto; }
+@keyframes panel-slide { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.detail h3 { margin: 1.5em 0 0.5em; font-size: 0.85rem; }
+.detail-head { display: flex; align-items: center; gap: 0.55em; }
+.detail-head h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
+.detail-status { color: var(--lvl); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6em 1.2em; margin-top: 1em; font-size: 0.85rem; }
+.facts dt { color: var(--muted); font-size: 0.75rem; }
+.facts dd { overflow-wrap: anywhere; }
+
+/* A check in the detail panel: a card with its state, the latest numbers as tiles, and its settings. */
+/* The thin outline follows the check's state. */
+.detail-check {
+    margin-top: 0.6em;
+    padding: 0.75em 0.85em 0.6em;
+    border: 1px solid color-mix(in srgb, var(--lvl) 40%, transparent);
+    border-radius: 8px;
+}
+.detail-check-head { display: flex; align-items: center; gap: 0.45em; }
+.check-pill {
+    margin-left: auto;
+    padding: 0.1em 0.55em;
+    border-radius: 999px;
+    background: var(--lvl-bg);
+    color: var(--lvl);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.check-endpoint { margin-top: 0.25em; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+
+.check-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 0.45em; margin-top: 0.65em; }
+.tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05em;
+    min-width: 0;
+    padding: 0.45em 0.6em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.tile.lvl-warn, .tile.lvl-error { border-color: color-mix(in srgb, var(--lvl) 35%, transparent); background: var(--lvl-bg); }
+.tile-label { display: inline-flex; align-items: center; gap: 0.3em; color: var(--muted); font-size: 0.72rem; }
+.tile-value { color: var(--fg); font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile.lvl-ok .tile-value { color: var(--ok); }
+.tile.lvl-warn .tile-value, .tile.lvl-error .tile-value { color: var(--lvl); }
+.tile-caption { overflow: hidden; color: var(--muted); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
+.icon-lock {
+    width: 0.85em;
+    height: 0.85em;
+    background: currentColor;
+    -webkit-mask: var(--lock-icon) center / contain no-repeat;
+    mask: var(--lock-icon) center / contain no-repeat;
+}
+
+.dash .check-error-box {
+    margin-top: 0.55em;
+    padding: 0.45em 0.6em;
+    border-radius: 6px;
+    background: var(--error-bg);
+    color: var(--error);
+    font-size: 0.75rem;
+}
+.detail-hist { justify-content: flex-start; margin-top: 0.6em; }
+.check-settings { display: flex; flex-wrap: wrap; gap: 0.15em 0; margin-top: 0.55em; color: var(--muted); font-size: 0.72rem; }
+.check-settings span + span::before { content: "·"; margin: 0 0.45em; }
+
+.results { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.results th { padding: 0.3em 0.6em 0.3em 0; border-bottom: 1px solid var(--line); color: var(--muted); font-weight: 600; text-align: left; }
+.results td { padding: 0.3em 0.6em 0.3em 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.results td .swatch { vertical-align: middle; }
+.results .result { color: var(--lvl); font-weight: 600; white-space: nowrap; }
+.results time { white-space: nowrap; }
+
+/* ---- Copy buttons next to IDs and IPs ---- */
+
+.copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5em;
+    height: 1.5em;
+    margin-left: 0.15em;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    vertical-align: middle;
+    opacity: 0.55;
+    cursor: pointer;
+}
+/* The icon is drawn by CSS, so the many copy buttons don't each carry it. */
+.copy::before {
+    content: "";
+    width: 0.95em;
+    height: 0.95em;
+    background: currentColor;
+    -webkit-mask: var(--copy-icon) center / contain no-repeat;
+    mask: var(--copy-icon) center / contain no-repeat;
+}
+.copy:hover, .copy:focus-visible { background: var(--surface-2); color: var(--ink); opacity: 1; }
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.server-head .copy, .detail-head .copy { flex: none; margin-left: -0.2em; }
+.chip-name { display: inline-flex; align-items: center; }
+
+/* Copy buttons in the graph, placed after their text by the script. With a mouse they show on the node under it. */
+.g-copy { color: var(--muted); cursor: pointer; }
+.g-copy:focus { outline: none; }
+.g-copy-bg { fill: transparent; }
+.g-copy-icon { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.g-copy:hover, .g-copy:focus-visible { color: var(--ink); }
+.g-copy:hover .g-copy-bg { fill: var(--surface-2); }
+.g-copy:focus-visible .g-copy-bg { stroke: var(--ink); stroke-width: 1.5; }
+@media (hover: hover) {
+    .g-copy { opacity: 0; transition: opacity 120ms ease; }
+    .g-node:hover .g-copy, .g-copy:focus-visible { opacity: 1; }
+}
+
+/* ---- Overlays, above the panel: live check pings, copy confirmations and tooltips ---- */
+
+/* Pings and copy confirmations are positioned in page coordinates. */
+#pings { position: absolute; top: 0; left: 0; z-index: 30; width: 0; height: 0; pointer-events: none; }
+.ping { position: absolute; width: 0; height: 0; --c: var(--ok); }
+.ping-bad { --c: var(--error); }
+.ping::before {
+    content: "";
+    box-sizing: border-box; /* The page's reset doesn't apply to pseudo-elements, the ring would be off-center. */
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--c);
+    border-radius: 50%;
+    animation: ping-ring 900ms ease-out forwards;
+}
+.ping span {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--bg);
+    box-shadow: 0 1px 3px var(--shadow);
+    color: var(--c);
+    font: 600 10px/1.5 var(--mono);
+    white-space: nowrap;
+    animation: ping-label 1500ms ease-out forwards;
+}
+@keyframes ping-ring {
+    from { transform: scale(0.5); opacity: 1; }
+    to { transform: scale(2.4); opacity: 0; }
+}
+@keyframes ping-label {
+    0% { transform: translateY(3px); opacity: 0; }
+    15% { transform: translateY(0); opacity: 1; }
+    70% { opacity: 1; }
+    100% { transform: translateY(-6px); opacity: 0; }
+}
+
+.copy-note {
+    position: absolute;
+    padding: 0.1em 0.5em;
+    border-radius: 4px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 0.72rem;
+    white-space: nowrap;
+    transform: translate(-50%, calc(-100% - 4px));
+    animation: copy-note 1300ms ease-out forwards;
+}
+.copy-note-failed { background: var(--error); }
+@keyframes copy-note {
+    0%, 75% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* The tooltip of past check results is positioned in the viewport. */
+.tip {
+    position: fixed;
+    z-index: 40;
+    max-width: min(340px, calc(100vw - 16px));
+    padding: 0.45em 0.65em;
+    border-radius: 5px;
+    background: #18181b;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    color: #e4e4e7;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    pointer-events: none;
+}
+.tip[hidden] { display: none; }
+.tip-name { color: #fff; font-weight: 600; }
+.tip-time, .tip-state { color: #a1a1aa; }
+.tip-result { color: #4ade80; font-weight: 600; }
+.tip[data-ok="false"] .tip-result { color: #f87171; }
+.tip-error { font-family: var(--mono); font-size: 0.72rem; overflow-wrap: anywhere; }
+.tip-streak { color: #e4e4e7; }
+
+/* ---- Small screens and reduced motion ---- */
+
+@media (max-width: 600px) {
+    .group-head { flex-direction: column; }
+    /* Above the stacked header, still on the card's edge. */
+    .group-head > .badge { order: -1; align-self: flex-end; margin-bottom: -0.6em; }
+    .event { grid-template-columns: auto 1fr; }
+    .ev-dot { display: none; }
+
+    /* The panel's result table: the streak column goes (the tooltips have it), summaries wrap. */
+    .results th:nth-child(4), .results td:nth-child(4) { display: none; }
+    .run-toggle { flex-wrap: wrap; }
+    .run-meta { white-space: normal; }
+
+    /* Plan diagrams keep a readable size and scroll sideways, like the graph. */
+    .plan-diagram { overflow-x: auto; }
+    .plan-svg { min-width: 560px; }
+
+    /* The large chart is scaled down a lot: larger axis labels keep them readable. */
+    .large-chart { overflow: visible; }
+    .large-chart .axis-label { font-size: 17px; }
+    .large-chart .axis-label[text-anchor="end"] { font-size: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live[data-state="on"] .live-dot { animation: none; }
+    .panel-sheet, .panel-backdrop { animation: none; }
+    .ping::before { animation: ping-fade 900ms ease-out forwards; }
+    .ping span { animation: ping-fade 1500ms ease-out forwards; }
+    @keyframes ping-fade { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Runs of results with the same outcome, collapsed into a summary row. */
+.results .run-summary td { padding: 0; }
+.run-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2em 0.8em;
+    width: 100%;
+    padding: 0.3em 0.6em 0.3em 0;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.run-toggle:hover { background: var(--surface); }
+.run-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.run-marker { width: 1em; color: var(--muted); }
+.run-part { display: inline-flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
+.run-check { color: var(--text-2); }
+.run-result { min-width: 10ch; color: var(--lvl); font-weight: 600; } /* "✓ 999 passed" */
+.run-meta { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.results tr[hidden] { display: none; }
+
+/* The time zone switch in the (dark) footer. */
+footer .time-zone { margin-bottom: 1em; color: #777; }
+.zone-switch { display: inline-flex; gap: 0.15em; margin-left: 0.2em; }
+.zone-switch button {
+    padding: 0.05em 0.45em;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: #999;
+    font: inherit;
+    cursor: pointer;
+}
+.zone-switch button:hover { color: #ddd; }
+.zone-switch button[aria-pressed="true"] { border-color: #555; color: #fff; }
+.zone-switch button:focus-visible { outline: 2px solid #ddd; outline-offset: 1px; }
+
+/* New results and chart points fade in. Live updates keep the existing ones (they are keyed by their time), so
+   only new ones are added and fade in; the bubbles in the graph slide along as the history moves on. */
+.g-bubble, .hist i, .g-chart-pt, .g-chart-fail, .mini-fail { animation: fade-in 600ms ease-out; }
+.g-bubble { transition: cx 300ms ease; }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .g-bubble, .hist i, .g-chart-pt, .g-chart-fail, .mini-fail { animation: none; }
+    .g-bubble { transition: none; }
+}
+
+/* ---- Highlights: what is hovered, and what just changed ---- */
+
+/* Hovering a node in the graph highlights its lines and the nodes at their other ends, and fades the rest. */
+.g-edge, .g-node { transition: opacity 150ms ease; }
+.graph[data-focus] .g-node:not(.g-lit) { opacity: 0.35; }
+.graph[data-focus] .g-edge:not(.g-lit) { opacity: 0.12; }
+.graph[data-focus] .g-edge.g-lit { opacity: 1; stroke-width: 2.5; }
+.graph[data-focus] .g-edge.g-default.g-lit { opacity: 0.8; stroke-width: 1.5; }
+
+/* A server that turns healthy or unhealthy glows once in its new color, in both views. */
+.server.glow { animation: glow-card 1.6s ease-out; }
+@keyframes glow-card {
+    from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lvl) 40%, transparent), 0 0 18px 2px color-mix(in srgb, var(--lvl) 30%, transparent); }
+    to { box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent; }
+}
+.g-server.glow .g-box { animation: glow-node 1.6s ease-out; }
+@keyframes glow-node {
+    from { filter: drop-shadow(0 0 6px var(--lvl)); stroke: var(--lvl); stroke-width: 2.5; }
+    to { filter: drop-shadow(0 0 0 transparent); }
+}
+
+/* New events slide in, tinted for a few seconds. */
+.event { border-radius: 4px; }
+.event.fresh { animation: event-in 350ms ease-out, event-tint 3s ease-out; }
+@keyframes event-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes event-tint { from { background: var(--lvl-bg, var(--surface-2)); } }
+
+/* A number in the overview that changed is briefly highlighted. The padding is taken back, so nothing moves. */
+.stats strong { margin: 0 -0.15em; padding: 0 0.15em; border-radius: 3px; }
+.stats strong.bump { animation: bump 1.6s ease-out; }
+@keyframes bump { from { background: var(--highlight); } }
+
+/* The large chart draws in from the left when the panel opens or its range changes, and dims while a range loads. */
+.large-chart { transition: opacity 200ms ease; }
+#panel-body[data-loading] .large-chart { opacity: 0.45; }
+#panel-body[data-draw] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes chart-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .g-edge, .g-node, .large-chart { transition: none; }
+    .server.glow, .g-server.glow .g-box, .stats strong.bump { animation: none; }
+    .event.fresh { animation: event-tint 3s ease-out; }
+    #panel-body[data-draw] .large-chart g[data-tip-name] { animation: none; }
+}
+
+/* ---- Lost connection: the data shown may be out of date ---- */
+
+.stale {
+    position: sticky;
+    top: 0.5em;
+    z-index: 10;
+    margin-bottom: 1em;
+    padding: 0.6em 0.9em;
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    border-radius: 6px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+.stale[hidden] { display: none; }
+#dashboard { transition: opacity 300ms ease, filter 300ms ease; }
+.dash[data-stale] #dashboard { opacity: 0.6; filter: grayscale(0.6); }
+@media (prefers-reduced-motion: reduce) {
+    #dashboard, .group-toggle::before { transition: none; }
+}
+
+/* ---- Incidents: the uptime strip and the periods a server was unhealthy ---- */
+
+.uptime { display: flex; gap: 1px; height: 26px; }
+.uptime i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--lvl); opacity: 0.85; }
+.uptime i.lvl-unknown { background: var(--surface-2); opacity: 1; }
+.uptime i:hover { opacity: 1; outline: 1px solid var(--ink); }
+.uptime-axis { display: flex; justify-content: space-between; margin-top: 0.3em; color: var(--muted); font-size: 0.72rem; }
+.incidents { margin-top: 0.7em; list-style: none; font-size: 0.85rem; }
+.incident {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.1em 0.8em;
+    padding: 0.4em 0;
+    border-top: 1px solid var(--line);
+}
+.incident:first-child { border-top: none; }
+.incident time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.incident-text { color: var(--lvl); font-weight: 600; }
+.incident-failing { grid-column: 2; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; overflow-wrap: anywhere; }
+.incidents-none { margin-top: 0.6em; font-size: 0.85rem; }
+.incident-summary { color: var(--lvl); }
+
+/* ---- What-if simulator, in a group's card ---- */
+
+/* The row at the bottom of a group: the graph's legend, and the button that opens the simulator. */
+.group-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; margin-top: 0.5em; }
+.group-foot .graph-legend { margin-top: 0; }
+.sim-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    margin-left: auto;
+    padding: 0.15em 0.2em;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.sim-open:hover, .sim-open[aria-expanded="true"] { color: var(--ink); }
+.sim-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.sim-open svg { width: 0.6em; height: 0.6em; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 150ms; }
+.sim-open[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sim-details { margin-bottom: 0.5em; }
+.sim-details[hidden] { display: none; }
+.simulator { margin-top: 0.9em; padding: 0.8em 0.9em; border: 1px dashed var(--faint-2); border-radius: 6px; background: var(--surface); }
+.simulator[hidden] { display: none; }
+.sim-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.7em; }
+.sim-head .muted { flex: 1; font-size: 0.8rem; }
+.sim-close {
+    width: 1.8em;
+    height: 1.8em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+.sim-close:hover { border-color: var(--ink); }
+.sim-servers { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0.7em 0; }
+.sim-server {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.25em 0.6em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.sim-server:hover { border-color: var(--faint); }
+.sim-server:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.sim-server[aria-pressed="true"] { border-color: var(--lvl); background: var(--lvl-bg); }
+.sim-was { color: var(--lvl); font-size: 0.72rem; font-weight: 600; }
+.sim-result { margin-bottom: 0.5em; font-size: 0.85rem; }
+/* The servers in the simulator's diagram can be clicked too. */
+.simulator .d-server[data-sim-server] { cursor: pointer; }
+.simulator .d-server[data-sim-server]:hover rect { stroke: var(--faint); }
+.simulator .d-server[data-sim-server].lvl-error:hover rect { stroke: var(--error); }
+.simulator .d-server[data-sim-server]:focus { outline: none; }
+.simulator .d-server[data-sim-server]:focus-visible rect { stroke: var(--ink); stroke-width: 2; }

@@ -25,6 +25,8 @@ type Server struct {
 
 	staticFS fs.FS
 	template *template.Engine
+
+	routes []func(mux *http.ServeMux, t *template.Engine)
 }
 
 // Option is a functional option for the server.
@@ -45,6 +47,7 @@ func New(opts ...Option) (*Server, error) {
 		}
 	}
 
+	s.template = s.template.WithAssets(s.staticFS)
 	s.registerRoutes()
 
 	return s, nil
@@ -90,6 +93,16 @@ func WithTemplateEngine(t *template.Engine) Option {
 	}
 }
 
+// WithRoutes registers extra routes on the server. The function is called once the server is configured, with the
+// template engine the server uses. Patterns that are more specific than the built-in ones take precedence,
+// for example "GET /{$}" takes over the home page.
+func WithRoutes(register func(mux *http.ServeMux, t *template.Engine)) Option {
+	return func(s *Server) error {
+		s.routes = append(s.routes, register)
+		return nil
+	}
+}
+
 // ServeHTTP implements the http.Handler interface.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
@@ -110,15 +123,25 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		},
 	}
 
+	// Listen before serving, so the address is logged only once the server can be reached.
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.addr)
+	if err != nil {
+		return fmt.Errorf("failed to listen on %s: %w", s.addr, err)
+	}
+
 	serveErr := make(chan error, 1)
 	go func() {
-		err := server.ListenAndServe()
+		err := server.Serve(listener)
 		if !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()
 
-	s.logger.InfoContext(ctx, "Server listening.", slog.String("addr", s.addr))
+	url := browsableURL(s.addr, listener.Addr())
+	s.logger.InfoContext(ctx, "Server listening on "+url,
+		slog.String("addr", listener.Addr().String()),
+		slog.String("url", url),
+	)
 
 	select {
 	case <-ctx.Done():
@@ -129,10 +152,30 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 		//nolint:contextcheck // Using a non-inherited context is intentional.
 		if err := server.Shutdown(shutdownCtx); err != nil {
+			// Connections that didn't finish in time (like a page's live updates that stopped reading) are closed.
+			_ = server.Close()
 			return fmt.Errorf("failed to shutdown server: %w", err)
 		}
 		return nil
 	case err := <-serveErr:
 		return err
 	}
+}
+
+// browsableURL returns a URL for the server that can be opened in a browser on the same machine.
+// It keeps a configured host name like `localhost`, shows wildcard addresses like 0.0.0.0 as localhost, and uses
+// the port the server actually listens on.
+func browsableURL(configured string, actual net.Addr) string {
+	host, port, err := net.SplitHostPort(actual.String())
+	if err != nil {
+		return "http://" + actual.String() + "/"
+	}
+	if configuredHost, _, err := net.SplitHostPort(configured); err == nil &&
+		configuredHost != "" && net.ParseIP(configuredHost) == nil {
+		host = configuredHost
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
 }

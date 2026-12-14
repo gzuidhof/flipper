@@ -30,6 +30,7 @@ type ResourcesWatcher struct {
 	cfg      cfgmodel.GroupConfig
 	provider resource.Provider
 	logger   *slog.Logger
+	hooks    Hooks
 
 	resources resource.Group
 
@@ -42,6 +43,7 @@ func NewResourcesWatcher(cfg cfgmodel.GroupConfig, logger *slog.Logger, provider
 		cfg:      cfg,
 		provider: provider,
 		logger:   logger,
+		hooks:    NoopHooks{},
 	}
 }
 
@@ -101,16 +103,17 @@ func (w *ResourcesWatcher) performUpdate(
 	if ctx.Err() != nil {
 		return seq
 	}
+	w.hooks.ResourcesPolled(w.cfg.ID, time.Now(), err)
 	if err != nil {
-		onError <- err
+		send(ctx, onError, err)
 		return seq
 	}
 	if forceSendUpdate || !cs.Empty() {
-		onChange <- ResourceUpdate{
+		send(ctx, onChange, ResourceUpdate{
 			Resources: r,
 			Changeset: cs,
 			Sequence:  seq,
-		}
+		})
 	}
 	return seq
 }
@@ -125,8 +128,6 @@ func (w *ResourcesWatcher) Start(ctx context.Context, onChange chan<- ResourceUp
 
 	ticker := time.NewTicker(w.cfg.PollIntervalOrDefault())
 	defer ticker.Stop()
-	defer close(onChange)
-	defer close(onError)
 
 	slog.DebugContext(ctx, "Watcher performing initial resources update.")
 	w.performUpdate(ctx, onChange, onError, false)

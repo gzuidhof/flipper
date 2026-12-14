@@ -1,0 +1,47 @@
+{{ template "simple_layout" . }}
+
+{{ define "title" }}Activity · Flipper{{ end }}
+
+{{ define "page_head" }}
+<link rel="stylesheet" href="{{ asset "dashboard.css" }}" />
+{{ end }}
+
+{{ define "footer_extra" }}
+<p class="small time-zone">
+    Times in
+    <span class="zone-switch" role="group" aria-label="Time zone">
+        <button type="button" data-time-zone="local" aria-pressed="true">local time</button>
+        <button type="button" data-time-zone="utc" aria-pressed="false">UTC</button>
+    </span>
+</p>
+{{ end }}
+
+{{ define "content" }}
+<div class="dash">
+    <p class="back"><a href="/">← Dashboard</a></p>
+    <section class="card activity">
+        <div class="activity-head">
+            <h2>Activity</h2>
+            <form class="activity-filter" method="get" action="/activity" data-autosubmit>
+                <select name="group" aria-label="Show the activity of">
+                    <option value="">All groups</option>
+                    {{ range .Groups }}<option value="{{ .ID }}"{{ if eq .ID $.Group }} selected{{ end }}>{{ .Name }}</option>{{ end }}
+                </select>
+                <label class="check"><input type="checkbox" name="problems" value="1"{{ if .Problems }} checked{{ end }}> Problems only</label>
+                <noscript><button type="submit">Filter</button></noscript>
+            </form>
+        </div>
+        <p class="muted small-text activity-note">The last 7 days, up to 10,000 events.</p>
+        {{ if .Events }}
+        <ol class="events">{{ range .Events }}{{ template "event" . }}{{ end }}</ol>
+        {{ else }}
+        <p class="muted">No {{ if .Before }}older {{ end }}{{ if or .Group .Problems }}matching {{ end }}events.</p>
+        {{ end }}
+        <p class="pager">
+            {{ if .Before }}<a href="/activity?group={{ .Group }}{{ if .Problems }}&problems=1{{ end }}">← Newest</a>{{ end }}
+            {{ if .Older }}<a href="/activity?before={{ .Older }}&group={{ .Group }}{{ if .Problems }}&problems=1{{ end }}">Older →</a>{{ end }}
+        </p>
+    </section>
+</div>
+<script src="{{ asset "dashboard.js" }}" defer></script>
+{{ end }}

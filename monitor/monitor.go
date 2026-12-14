@@ -55,6 +55,7 @@ func New(
 	cfg *cfgmodel.Config,
 	logger *slog.Logger,
 	notifier notification.Notifier,
+	opts ...Option,
 ) (*Monitor, error) {
 	groups := make([]*Group, len(cfg.Groups))
 
@@ -71,9 +72,13 @@ func New(
 		groups[i] = NewGroup(group, provider, logger, notifier)
 	}
 
-	return &Monitor{
+	m := &Monitor{
 		groups: groups,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m, nil
 }
 
 // Watch starts monitoring the resources. To gracefully stop watching, cancel the context.

@@ -20,6 +20,7 @@ type HealthKeeper struct {
 	provider resource.Provider
 	logger   *slog.Logger
 	notifier notification.Notifier
+	hooks    Hooks
 
 	didReceiveInitialResourcesUpdate bool
 
@@ -49,6 +50,7 @@ func NewHealthKeeper(
 		provider: provider,
 		logger:   logger,
 		notifier: notifier,
+		hooks:    NoopHooks{},
 
 		serverWatcherCancel: make(map[string]context.CancelFunc),
 		state:               plan.NewStateFromGroup(resource.Group{}),
@@ -84,6 +86,13 @@ func (h *HealthKeeper) updateResourceChanges(
 	startServerChecker := func(ctx context.Context, server resource.Server) {
 		serverWithStatus := resource.NewWithStatus(server, resource.State{Status: resource.StatusUnknown})
 		serverChecker := checker.NewServerChecker(h.cfg.Checks, serverWithStatus)
+		if serverChecker.NumChecks() == 0 {
+			// Its status stays unknown, which defers plans for the group unless plans may apply with unknown status.
+			h.logger.WarnContext(ctx, "Server has no health checks for its IP addresses, its status stays unknown.",
+				slog.String("server_id", server.ID()),
+				slog.String("server_name", server.Name()),
+			)
+		}
 		ctx, cancel := context.WithCancel(ctx)
 		h.serverWatcherCancel[server.ID()] = cancel
 		h.state.Servers[server.ID()] = serverWithStatus
@@ -115,6 +124,7 @@ func (h *HealthKeeper) updateResourceChanges(
 		if ok {
 			cancelServerWatcher()
 		}
+		delete(h.serverWatcherCancel, server.ID())
 		delete(h.state.Servers, server.ID())
 	}
 }
@@ -122,7 +132,7 @@ func (h *HealthKeeper) updateResourceChanges(
 // Start monitoring the given resources, stopping anything it was watching before.
 // This function blocks until the context is cancelled.
 // It will send actions to the actionChan when it detects that an action is required to keep the resources healthy.
-// The caller is responsible for closing the actionChan.
+// It stops sending actions once the context is done.
 func (h *HealthKeeper) Start(
 	ctx context.Context,
 	resourceChanges <-chan ResourceUpdate,
@@ -138,18 +148,28 @@ func (h *HealthKeeper) Start(
 		case resourcesUpdate := <-resourceChanges:
 			h.logger.InfoContext(ctx, "Resources changed, updating healthkeeper state.")
 			h.updateResourceChanges(ctx, resourcesUpdate, serverCheckUpdateChan)
+			h.hooks.StateUpdated(h.cfg.ID, h.state)
 		case update := <-serverCheckUpdateChan:
 			// The actual most recent check's update that triggered this event.
 			mostRecentUpdate := update.Result.LastUpdate()
 			serverID := update.Server.ID()
 
-			if h.state.Servers[serverID] == nil {
+			current := h.state.Servers[serverID]
+			if current == nil {
 				// Unlikely, but it's possible there could be updates buffered that have since been removed.
 				h.logger.WarnContext(ctx, "Server not found in state, skipping update.",
 					slog.String("server_id", serverID),
 				)
 				continue
 			}
+			if update.Server != &current.Resource {
+				// A server that was updated gets a new checker: updates of its old one may still be buffered.
+				h.logger.DebugContext(ctx, "Skipping update of a replaced server checker.",
+					slog.String("server_id", serverID),
+				)
+				continue
+			}
+			h.hooks.ServerChecked(h.cfg.ID, update)
 
 			logger := h.logger.With(
 				slog.String("server_id", serverID),
@@ -201,6 +221,7 @@ func (h *HealthKeeper) Start(
 			}
 
 			actionPlan := plan.New(h.state)
+			h.hooks.PlanComputed(h.cfg.ID, actionPlan)
 			if actionPlan.Empty() {
 				h.logger.DebugContext(ctx, "No actions required.")
 				continue
@@ -219,10 +240,13 @@ func (h *HealthKeeper) Start(
 				slog.String("unhealthy_floating_ips", fmt.Sprintf("%+v", h.state.UnhealthyFloatingIPs())),
 			)
 
-			actionChan <- HealthKeeperAction{
-				State:             h.state,
+			// The plan is executed on another goroutine, while this one keeps updating the state: it gets a copy.
+			if !send(ctx, actionChan, HealthKeeperAction{
+				State:             h.state.Clone(),
 				Plan:              actionPlan,
 				ResourcesSequence: h.resourcesSequence,
+			}) {
+				return
 			}
 		}
 	}
