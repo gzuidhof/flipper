@@ -39,22 +39,28 @@ const (
 	checkLabelMax = 18
 )
 
-// The compact graph has a line per node: a floating IP's name and address, a server's name, a dot per check, and
-// its status. The rest is in the server's details.
+// The compact graph is the graph at a smaller scale: a floating IP on one line, and a server with a row per check,
+// where the IPv4 and IPv6 runs of a check share the row. The latency chart is left out, it is in the server's
+// details, as are its IPs.
 const (
-	compactFIPHeight    = 24
-	compactServerHeight = 30
-	compactNodeGap      = 6
+	compactFIPHeight = 24
+	compactNodeGap   = 6
+
+	compactServerHead = 26
+	compactRowHeight  = 14
+	compactServerPad  = 5
+
+	// The runs of the checks in a row are side by side, between compactRunsX and the right edge.
+	compactRunsX       = 112
+	compactRunsEnd     = serverWidth - 10
+	compactBubbleStep  = 6
+	compactBubbleR     = 2
+	compactRunLabelGap = 26 // Room for the dot and the IP version before the bubbles.
 
 	compactFIPNameMax    = 18
 	compactFIPAddressMax = 24
-	compactServerNameMax = 24
-
-	// Check dots are between compactChecksX and compactChecksEnd, compactCheckStep apart, or closer if there are
-	// many.
-	compactChecksX   = 210
-	compactChecksEnd = serverWidth - 92
-	compactCheckStep = 13
+	compactServerNameMax = 30
+	compactRowLabelMax   = 14
 )
 
 // Graph is a group drawn as floating IPs (left) pointing at servers (right).
@@ -105,6 +111,16 @@ type GraphServer struct {
 	Chart *Chart
 	// Title is the tooltip of the node in the compact graph: the server's name, location and IPs.
 	Title string
+	// Rows are the rows of checks in the compact graph, a check's runs for each IP version share a row.
+	Rows []GraphCheckRow
+}
+
+// GraphCheckRow is a row of checks in a server node of the compact graph: the runs of a check, side by side.
+type GraphCheckRow struct {
+	Y      int
+	Label  string
+	Title  string
+	Checks []GraphCheck
 }
 
 // GraphText is a line of text in a node, shortened to fit. Full is the whole text.
@@ -156,7 +172,7 @@ func buildGraph(gv GroupView) Graph {
 	return layoutGraph(gv, false)
 }
 
-// buildCompactGraph draws the group with a line per node, to fit groups with many servers and floating IPs.
+// buildCompactGraph draws the group at a smaller scale, to fit groups with many servers and floating IPs.
 func buildCompactGraph(gv GroupView) Graph {
 	return layoutGraph(gv, true)
 }
@@ -299,7 +315,8 @@ func serverNode(s ServerView, window chartWindow) GraphServer {
 	return node
 }
 
-// compactServerNode is a server on a single line: its name, a dot per check and its status.
+// compactServerNode is a server at a smaller scale: its name and status, and a row per check with its recent results.
+// The runs of a check for each IP version share a row.
 func compactServerNode(s ServerView) GraphServer {
 	node := GraphServer{
 		Server: s,
@@ -307,20 +324,48 @@ func compactServerNode(s ServerView) GraphServer {
 		Level:  s.Level,
 		Title:  strings.Join(slices.DeleteFunc([]string{s.Name, s.Location, s.IPv4, s.IPv6}, isEmpty), " · "),
 	}
-	node.W, node.H = serverWidth, compactServerHeight
-	step := compactCheckStep
-	if n := len(s.Checks); n > 1 {
-		step = min(step, (compactChecksEnd-compactChecksX)/(n-1))
+
+	// Rows in the order of their first check.
+	var rows [][]CheckView
+	index := map[string]int{}
+	for _, c := range s.Checks {
+		id := cmp.Or(c.ConfigID, c.ID)
+		i, ok := index[id]
+		if !ok {
+			i = len(rows)
+			index[id] = i
+			rows = append(rows, nil)
+		}
+		rows[i] = append(rows[i], c)
 	}
-	for j, c := range s.Checks {
-		node.Checks = append(node.Checks, GraphCheck{
-			CheckView: c,
-			CX:        compactChecksX + j*step,
-			CY:        17,
-			Label:     shortCheckLabel(c.Check),
-			Title:     checkTitle(c),
-		})
+
+	for i, checks := range rows {
+		cy := compactServerHead + i*compactRowHeight + compactRowHeight/2
+		row := GraphCheckRow{Y: cy, Label: truncate(checks[0].DisplayName, compactRowLabelMax), Title: checks[0].DisplayName}
+		width := (compactRunsEnd - compactRunsX) / len(checks)
+		for j, c := range checks {
+			x := compactRunsX + j*width
+			label := shortIPVersion(c.IPVersion)
+			if c.IPVersion == "" {
+				label = ""
+			}
+			row.Checks = append(row.Checks, GraphCheck{
+				CheckView: c,
+				CX:        x + 4,
+				CY:        cy,
+				Label:     label,
+				Title:     strings.Join(slices.DeleteFunc([]string{checkTitle(c), c.Streak.Title}, isEmpty), " · "),
+				Strip: GraphStrip{
+					X:    x + width - 8,
+					Step: compactBubbleStep,
+					Max:  max(1, (width-compactRunLabelGap-8)/compactBubbleStep),
+					R:    compactBubbleR,
+				},
+			})
+		}
+		node.Rows = append(node.Rows, row)
 	}
+	node.W, node.H = serverWidth, compactServerHead+len(rows)*compactRowHeight+compactServerPad
 	return node
 }
 

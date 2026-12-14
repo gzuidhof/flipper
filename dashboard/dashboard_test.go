@@ -161,13 +161,13 @@ func TestStreamView(t *testing.T) {
 	assert.Contains(t, all, `<div class="view-graph">`)
 	assert.Contains(t, all, `<div class="view-compact">`)
 	assert.Contains(t, all, `<div class="view-list">`)
-	assert.Equal(t, 2, strings.Count(all, `<svg class="graph"`))
+	assert.Equal(t, 2, strings.Count(all, `<svg class="graph`))
 	assert.NotContains(t, all, `data-omitted`)
 
 	compact := firstUpdate("?view=compact")
 	assert.Contains(t, compact, `<div class="view-graph" data-omitted></div>`)
 	assert.Contains(t, compact, `<div class="view-compact">`)
-	assert.Equal(t, 1, strings.Count(compact, `<svg class="graph"`))
+	assert.Equal(t, 1, strings.Count(compact, `<svg class="graph graph-compact"`))
 	assert.Contains(t, compact, `<div class="view-list" data-omitted></div>`)
 	assert.Less(t, len(compact), len(all))
 
@@ -881,28 +881,44 @@ func TestCompactGraph(t *testing.T) {
 	assert.Len(t, compact.Servers, 8)
 	assert.Len(t, compact.FloatingIPs, 16)
 	assert.Len(t, compact.Edges, len(full.Edges))
-	assert.Less(t, compact.Height*2, full.Height, "compact %d, full %d", compact.Height, full.Height)
+	assert.Less(t, compact.Height*5, full.Height*3, "compact %d, full %d", compact.Height, full.Height)
 	for _, s := range compact.Servers {
-		assert.Equal(t, compactServerHeight, s.H)
+		assert.Equal(t, compactServerHead+3*compactRowHeight+compactServerPad, s.H)
 		assert.Equal(t, "server-"+s.Server.ID+" · fsn1 · 10.0.0."+s.Server.ID+" · 2001:db8::"+s.Server.ID, s.Title)
-		require.Len(t, s.Checks, 3)
-		// The check dots fit between the name and the status.
-		assert.GreaterOrEqual(t, s.Checks[0].CX, compactChecksX)
-		assert.LessOrEqual(t, s.Checks[2].CX, compactChecksEnd)
+		require.Len(t, s.Rows, 3)
+		run := s.Rows[0].Checks[0]
+		assert.Equal(t, "v4", run.Label)
+		// A single run gets the whole row.
+		assert.Equal(t, compactRunsEnd-8, run.Strip.X)
 	}
 
-	// Many checks are drawn closer together to fit.
-	s := compactServerNode(ServerView{Server: state.Server{Name: "s", Checks: make([]state.Check, 20)},
-		Checks: make([]CheckView, 20)})
-	assert.LessOrEqual(t, s.Checks[19].CX, compactChecksEnd)
+	// The IPv4 and IPv6 runs of a check share a row, side by side.
+	dual := compactServerNode(ServerView{Server: state.Server{Name: "s"}, Checks: []CheckView{
+		{Check: state.Check{ID: "health__ipv4", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv4"}},
+		{Check: state.Check{ID: "ready__ipv4", ConfigID: "ready", DisplayName: "Ready", IPVersion: "ipv4"}},
+		{Check: state.Check{ID: "health__ipv6", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv6"}},
+	}})
+	require.Len(t, dual.Rows, 2)
+	assert.Equal(t, "Health", dual.Rows[0].Label)
+	require.Len(t, dual.Rows[0].Checks, 2)
+	v4, v6 := dual.Rows[0].Checks[0], dual.Rows[0].Checks[1]
+	assert.Equal(t, []string{"v4", "v6"}, []string{v4.Label, v6.Label})
+	assert.Equal(t, v4.CY, v6.CY)
+	assert.Less(t, v4.Strip.X, v6.CX)
+	assert.LessOrEqual(t, v6.Strip.X, compactRunsEnd)
+	// The oldest bubble of a run is right of its IP version.
+	assert.Greater(t, v6.Strip.X-(v6.Strip.Max-1)*v6.Strip.Step, v6.CX+compactRunLabelGap-8)
+	assert.Equal(t, "Ready", dual.Rows[1].Label)
 
 	var out bytes.Buffer
 	require.NoError(t, template.Page[PageData](template.NewEmbedded(), "dashboard").ExecuteTemplate(&out, page))
 	html := out.String()
 	assert.Contains(t, html, `<div class="view-compact">`)
 	assert.Contains(t, html, `data-set-mode="compact"`)
-	// Check results ping the dots in the compact graph too.
-	assert.Contains(t, html, `<circle class="g-check-dot lvl-ok" cx="210" cy="17" r="4" data-check="g/1/health__ipv4">`)
+	assert.Contains(t, html, `<svg class="graph graph-compact"`)
+	// Check results ping the dots in the compact graph too, and its bubbles are drawn by the script.
+	assert.Contains(t, html, `r="3" data-check="g/1/health__ipv4">`)
+	assert.Contains(t, html, `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(362 33)" data-draw="bubbles" data-step="6" data-max="37" data-r="2">`)
 
 	// The results for tooltips are in every view.
 	out.Reset()

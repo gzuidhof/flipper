@@ -14,7 +14,7 @@
 <div class="mode" role="group" aria-label="View">
     <button type="button" data-set-mode="list" aria-pressed="false">List</button>
     <button type="button" data-set-mode="graph" aria-pressed="true">Graph</button>
-    <button type="button" data-set-mode="compact" aria-pressed="false" title="The graph with a line per server and floating IP">Compact</button>
+    <button type="button" data-set-mode="compact" aria-pressed="false" title="The graph at a smaller scale, to fit more servers">Compact</button>
 </div>
 {{ end }}
 
@@ -419,7 +419,7 @@
 {{ define "graph" }}
 {{ if or .FloatingIPs .Servers }}
 <div class="graph-scroll">
-<svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
+<svg class="graph{{ if .Compact }} graph-compact{{ end }}" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
     <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}" data-ends="{{ .Ends }}"></path>{{ end }}</g>
 
     {{ range .FloatingIPs }}
@@ -460,14 +460,28 @@
         <path class="g-accent" d="{{ .Accent }}"></path>
         {{ if $.Compact }}
         <title>{{ .Title }}</title>
-        <circle class="g-dot" cx="16" cy="17" r="4.5"></circle>
+        <circle class="g-dot" cx="14" cy="15" r="4"></circle>
         {{ if .Server.URL }}
-        <a href="{{ .Server.URL }}"><text class="g-title" x="28" y="21">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
+        <a href="{{ .Server.URL }}"><text class="g-title" x="24" y="19">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
         {{ else }}
-        <text class="g-title" x="28" y="21">{{ .Label }}</text>
+        <text class="g-title" x="24" y="19">{{ .Label }}</text>
         {{ end }}
-        {{ range .Checks }}<circle class="g-check-dot lvl-{{ .Level }}" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"><title>{{ .Title }}</title></circle>{{ end }}
-        <text class="g-status" x="{{ sub .W 12 }}" y="21" text-anchor="end">{{ .Server.Status }}</text>
+        <text class="g-status" x="{{ sub .W 10 }}" y="19" text-anchor="end">{{ .Server.Status }}</text>
+        {{ range .Rows }}
+        <g class="g-row">
+            <text class="g-check-label" x="14" y="{{ add .Y 3 }}">{{ if ne .Label .Title }}<title>{{ .Title }}</title>{{ end }}{{ .Label }}</text>
+            {{ range .Checks }}
+            <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">
+                <g>
+                    <title>{{ .Title }}</title>
+                    <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="3" data-check="{{ .Key }}"></circle>
+                    {{ if .Label }}<text class="g-run-label" x="{{ add .CX 6 }}" y="{{ add .CY 3 }}">{{ .Label }}</text>{{ end }}
+                </g>
+                <g class="g-strip" data-key="strip-{{ .Key }}" transform="translate({{ .Strip.X }} {{ .CY }})" data-draw="bubbles" data-step="{{ .Strip.Step }}" data-max="{{ .Strip.Max }}" data-r="{{ .Strip.R }}"></g>
+            </g>
+            {{ end }}
+        </g>
+        {{ end }}
         {{ else }}
         <circle class="g-dot" cx="18" cy="23" r="5"></circle>
         {{ if .Server.URL }}

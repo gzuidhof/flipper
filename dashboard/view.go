@@ -45,7 +45,7 @@ type GroupView struct {
 	Unassigned []FloatingIPView
 	// Outside are floating IPs that point at servers that are not part of the group.
 	Outside []FloatingIPView
-	// Graph is the group drawn as a graph, only set for the page. CompactGraph is the same with a line per node.
+	// Graph is the group drawn as a graph, only set for the page. CompactGraph is the same at a smaller scale.
 	Graph        Graph
 	CompactGraph Graph
 	// Availability is the share of check results that passed in the last 24 hours, nil without history.
