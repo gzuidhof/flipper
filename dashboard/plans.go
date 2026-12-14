@@ -28,6 +28,8 @@ type PlanView struct {
 	Actions  []PlanActionView
 	// Diagram draws the plan, shown when the plan is expanded.
 	Diagram *PlanDiagram
+	// group is the group of the plan, to draw its diagram.
+	group *state.Group
 }
 
 // PlanActionView is a reassignment in a plan, with the current health of the servers involved.
@@ -40,7 +42,8 @@ type PlanActionView struct {
 // buildPlans returns the pending plans of the groups first, then the plans they executed, newest first.
 func buildPlans(groups []state.Group) []PlanView {
 	var pending, done []PlanView
-	for _, g := range groups {
+	for i := range groups {
+		g := &groups[i]
 		levels := map[string]Level{}
 		for _, s := range g.Servers {
 			levels[s.ID] = statusLevel(s.Status)
@@ -56,9 +59,8 @@ func buildPlans(groups []state.Group) []PlanView {
 		if len(g.PendingActions) > 0 {
 			p := PlanView{
 				Key: "pending-" + g.ID, GroupID: g.ID, GroupName: g.DisplayName,
-				Status: "pending", Label: "Pending", Level: LevelWarn, Actions: actions(g.PendingActions),
+				Status: "pending", Label: "Pending", Level: LevelWarn, Actions: actions(g.PendingActions), group: g,
 			}
-			p.Diagram = buildPlanDiagram(p.Actions, g)
 			if g.ReadOnly {
 				p.Status, p.Label = "read-only", "Not applied, read-only"
 			}
@@ -69,6 +71,7 @@ func buildPlans(groups []state.Group) []PlanView {
 			p := PlanView{
 				Key: "plan-" + rec.ID, ID: rec.ID, GroupID: g.ID, GroupName: g.DisplayName,
 				Status: string(rec.Status), Started: rec.Started, Error: rec.Error, Actions: actions(rec.Actions),
+				group: g,
 			}
 			switch rec.Status {
 			case state.PlanExecuting:
@@ -81,11 +84,16 @@ func buildPlans(groups []state.Group) []PlanView {
 			if rec.Duration > 0 {
 				p.Duration = formatLatency(rec.Duration)
 			}
-			p.Diagram = buildPlanDiagram(p.Actions, g)
 			done = append(done, p)
 		}
 	}
 
 	slices.SortStableFunc(done, func(a, b PlanView) int { return cmp.Compare(b.Started.UnixNano(), a.Started.UnixNano()) })
-	return slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
+	// Diagrams are only drawn for the plans that are shown.
+	plans := slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
+	for i := range plans {
+		plans[i].Diagram = buildPlanDiagram(plans[i].Actions, *plans[i].group)
+		plans[i].group = nil // The groups may be sorted after.
+	}
+	return plans
 }

@@ -531,6 +531,23 @@ func TestAvailabilityPeriod(t *testing.T) {
 	assert.Equal(t, "in the last 24h", Availability{Since: now.Add(-24 * time.Hour), Until: now}.Period())
 }
 
+// TestBuildPlansLimit checks that only the latest plans are shown, each with its diagram.
+func TestBuildPlansLimit(t *testing.T) {
+	t.Parallel()
+	g := state.Group{ID: "g", Servers: []state.Server{{ID: "1", Name: "server-1"}}}
+	start := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	for i := range planLimit + 10 {
+		g.Plans = append(g.Plans, state.PlanRecord{ID: strconv.Itoa(i), Status: state.PlanExecuted,
+			Started: start.Add(time.Duration(i) * time.Minute), Actions: []state.Action{{FloatingIPID: "100", ServerID: "1"}}})
+	}
+	plans := buildPlans([]state.Group{g})
+	require.Len(t, plans, planLimit)
+	assert.Equal(t, strconv.Itoa(planLimit+9), plans[0].ID)
+	for _, p := range plans {
+		assert.NotNil(t, p.Diagram)
+	}
+}
+
 // TestAvailabilityStartsPrecisely checks that the period of a young history starts at its first 10 seconds, not
 // at the start of its first minute.
 func TestAvailabilityStartsPrecisely(t *testing.T) {
