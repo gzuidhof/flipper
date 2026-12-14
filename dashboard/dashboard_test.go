@@ -522,3 +522,31 @@ func TestCheckCardAtRisk(t *testing.T) {
 	assert.Contains(t, panel.String(), `<div class="detail-check lvl-warn"`)
 	assert.Contains(t, panel.String(), `<span class="check-pill">✓ healthy</span>`)
 }
+
+func TestAvailabilityPeriod(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	assert.Equal(t, "since start", Availability{Since: now.Add(-40 * time.Second), Until: now}.Period())
+	assert.Equal(t, "in the last 3m", Availability{Since: now.Add(-3 * time.Minute), Until: now}.Period())
+	assert.Equal(t, "in the last 24h", Availability{Since: now.Add(-24 * time.Hour), Until: now}.Period())
+}
+
+// TestAvailabilityStartsPrecisely checks that the period of a young history starts at its first 10 seconds, not
+// at the start of its first minute.
+func TestAvailabilityStartsPrecisely(t *testing.T) {
+	t.Parallel()
+	store := state.NewMemoryStore(0)
+	key := state.CheckKey{GroupID: "g", ServerID: "1", CheckID: "health__ipv4"}
+	ctx := context.Background()
+	first := time.Date(2026, 1, 2, 12, 0, 50, 0, time.UTC)
+	require.NoError(t, store.AddCheckResult(ctx, key, first, true, time.Millisecond))
+	hist := func(k state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
+		b, _ := store.CheckHistory(ctx, k, since, size)
+		return b
+	}
+
+	a := availabilityFor(hist, key, first.Add(9*time.Second), availabilitySpan)
+	require.NotNil(t, a)
+	assert.Equal(t, first, a.Since)
+	assert.Equal(t, "since start", a.Period())
+}

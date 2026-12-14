@@ -197,7 +197,7 @@
         · last plan{{ if .Error }} <strong class="text-error">failed</strong>{{ end }} {{ template "ago" .Started }}
         {{ end }}
         {{ with .Availability }}
-        · {{ template "availability" . }} of checks passed in the last {{ .Span }}
+        · {{ template "availability" . }} of checks passed {{ .Period }}
         {{ end }}
     </p>
 
@@ -288,7 +288,7 @@
         {{ with .IPv4 }}· {{ . }}{{ template "copy" . }}{{ end }}
         {{ with .IPv6 }}· {{ . }}{{ template "copy" . }}{{ end }}
     </p>
-    {{ with .Availability }}<p class="meta">{{ template "availability" . }} of checks passed in the last {{ .Span }}</p>{{ end }}
+    {{ with .Availability }}<p class="meta">{{ template "availability" . }} of checks passed {{ .Period }}</p>{{ end }}
 
     <div class="chips">
         {{ range .FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">No floating IPs</span>{{ end }}
@@ -445,8 +445,8 @@
         {{ with .Server.IPv4 }}<div><dt>IPv4</dt><dd class="mono">{{ . }}{{ template "copy" . }}</dd></div>{{ end }}
         {{ with .Server.IPv6 }}<div><dt>IPv6</dt><dd class="mono">{{ . }}{{ template "copy" . }}</dd></div>{{ end }}
         <div><dt>ID</dt><dd class="mono">{{ .Server.ID }}{{ template "copy" .Server.ID }}</dd></div>
-        {{ with .Server.Availability }}<div><dt>Checks passed, last {{ .Span }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}
-        {{ with .Week }}{{ if or (not $.Server.Availability) (ne .Span $.Server.Availability.Span) }}<div><dt>Checks passed, last {{ .Span }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}{{ end }}
+        {{ with .Server.Availability }}<div><dt>Checks passed {{ .Period }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}
+        {{ with .Week }}{{ if or (not $.Server.Availability) (ne .Span $.Server.Availability.Span) }}<div><dt>Checks passed {{ .Period }}</dt><dd>{{ template "availability" . }} <span class="muted">({{ .Passed }} of {{ .Count }})</span></dd></div>{{ end }}{{ end }}
     </dl>
 
     <h3>Floating IPs</h3>
@@ -528,7 +528,7 @@
             <div class="tile lvl-{{ .Level }}" title="{{ .Passed }} of {{ .Count }} checks passed">
                 <span class="tile-label">Passed</span>
                 <span class="tile-value">{{ .Percent }}</span>
-                <span class="tile-caption">last {{ .Span }}</span>
+                <span class="tile-caption">{{ .Period }}</span>
             </div>
             {{ end }}
             {{ with .Cert }}

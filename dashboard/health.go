@@ -74,6 +74,15 @@ func (a Availability) Span() string {
 	return formatSpan(a.Until.Sub(a.Since).Round(time.Minute))
 }
 
+// Period says over what period, e.g. "in the last 24h", or "since start" while the history is shorter than a
+// minute (it would say "in the last 0s").
+func (a Availability) Period() string {
+	if a.Until.Sub(a.Since) < time.Minute {
+		return "since start"
+	}
+	return "in the last " + a.Span()
+}
+
 func (a *Availability) add(o *Availability) {
 	if o == nil {
 		return
@@ -123,11 +132,16 @@ func availabilityFor(hist historyFunc, key state.CheckKey, now time.Time, span t
 		a.Count += b.Count
 	}
 	// The history may start later than 24 hours ago. The hour buckets only tell the hour it starts in: look up the
-	// minute in that hour.
+	// minute in that hour, and while that is recent, the 10 seconds in that minute.
 	if first := hours[0].Start; first.After(since) {
 		a.Since = first
 		if minutes := hist(key, first, state.BucketSize); len(minutes) > 0 {
 			a.Since = minutes[0].Start
+		}
+		if now.Sub(a.Since) < state.LiveRetention-state.BucketSize {
+			if live := hist(key, a.Since, state.LiveBucketSize); len(live) > 0 {
+				a.Since = live[0].Start
+			}
 		}
 	}
 	return a.finish()
