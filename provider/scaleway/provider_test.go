@@ -248,7 +248,7 @@ func TestPoll(t *testing.T) {
 			ResourceIndex: 0,
 			PublicIPv4:    netip.MustParseAddr("51.15.0.1"),
 			PublicIPv6:    netip.MustParseAddr("2001:db8:2:0:dc00:ff:fe12:3456"),
-			URL:           "https://console.scaleway.com/instance/servers/fr-par-1/srv-0/overview",
+			URL:           "https://console.scaleway.com/instance/fr-par-1/servers/srv-0/overview",
 		},
 	}, group.Servers)
 }
