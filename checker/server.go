@@ -50,12 +50,13 @@ func NewServerChecker(
 	checks := make([]Check[check.HTTPCheckResult], 0)
 
 	for _, c := range cfgs {
-		if server.PublicIPv4.IsValid() && c.IPVersion != "ipv6" {
+		// Servers without an address of a version have the zero (or the unspecified) address, which isn't checked.
+		if server.PublicIPv4.IsValid() && !server.PublicIPv4.IsUnspecified() && c.IPVersion != "ipv6" {
 			ipv4c := c
 			ipv4c.ID += "__ipv4"
 			checks = append(checks, check.NewHTTPCheck(ipv4c, server.PublicIPv4.String()))
 		}
-		if server.PublicIPv6.IsValid() && c.IPVersion != "ipv4" {
+		if server.PublicIPv6.IsValid() && !server.PublicIPv6.IsUnspecified() && c.IPVersion != "ipv4" {
 			ipv6c := c
 			ipv6c.ID += "__ipv6"
 			checks = append(checks, check.NewHTTPCheck(ipv6c, server.PublicIPv6.String()))

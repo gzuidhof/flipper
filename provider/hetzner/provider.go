@@ -123,7 +123,7 @@ func (c Provider) Poll(ctx context.Context) (resource.Group, error) {
 		}
 
 		for _, srv := range srvs {
-			ipv4Target := netip.MustParseAddr(srv.PublicNet.IPv4.IP.String())
+			ipv4Target := getTargetIPv4Address(srv.PublicNet.IPv4)
 			ipv6Target := getTargetIPv6Address(srv.PublicNet.IPv6)
 
 			url := fmt.Sprintf("https://console.hetzner.cloud/projects/%s/servers/%d",
