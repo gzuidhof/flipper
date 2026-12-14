@@ -53,7 +53,8 @@ type pair struct {
 //
 // Floating IPs are planned in pairs of one IPv4 and one IPv6 with the same resource index. Pair i's home is the
 // server with resource index i, else the (i % N)th indexed server, where N counts all indexed servers the pair can
-// use, healthy or not. A pair whose home is unhealthy goes to the healthy server with the fewest pairs.
+// use, healthy or not. Pairs whose servers are in several locations with the same indexes fill them a location at a
+// time instead (see homeServerInGrid). A pair whose home is unhealthy goes to the healthy server with the fewest pairs.
 func New(s State) Plan {
 	candidates := sortServers(s.CandidateServers())
 	// All servers, healthy or not: a failing server must not change the home of pairs on other servers.
@@ -181,14 +182,20 @@ func makePairs(flips []resource.FloatingIP) []pair {
 }
 
 // homeServer returns the server a pair prefers, or nil if it has none: the server with the pair's resource index,
-// else the (index % N)th of the N indexed servers the pair can use.
+// else the (index % N)th of the N indexed servers the pair can use. If those servers are in several locations that
+// each number their servers from the same indexes, see homeServerInGrid.
 func homeServer(p pair, servers []*resource.WithStatus[resource.Server]) *resource.WithStatus[resource.Server] {
 	if p.index < 0 || p.ordinal > 0 {
 		return nil
 	}
 
+	eligible := eligibleServers(p, servers)
+	if home, ok := homeServerInGrid(p, eligible); ok {
+		return home
+	}
+
 	var indexed []*resource.WithStatus[resource.Server]
-	for _, server := range eligibleServers(p, servers) {
+	for _, server := range eligible {
 		if server.Resource.ResourceIndex == p.index {
 			return server
 		}
@@ -200,6 +207,39 @@ func homeServer(p pair, servers []*resource.WithStatus[resource.Server]) *resour
 		return nil
 	}
 	return indexed[p.index%len(indexed)]
+}
+
+// homeServerInGrid returns the home of a pair whose servers are in several locations that repeat resource indexes,
+// such as the zones of a Scaleway region that each have servers 0 to 2, and false if they don't. The servers form a
+// grid of locations by resource index that the pairs fill a location at a time: with K indexes in L locations, pair
+// i goes to the (i % K)th index in the ((i / K) % L)th location. When every location has every index, that is the
+// (i % N)th server sorted by location, resource index and name. A missing server leaves its pairs without a home,
+// rather than moving the pairs of the servers after it.
+func homeServerInGrid(p pair, servers []*resource.WithStatus[resource.Server]) (*resource.WithStatus[resource.Server], bool) {
+	var locations []string
+	var indexes []int
+	for _, server := range servers {
+		if server.Resource.ResourceIndex >= 0 {
+			locations = append(locations, server.Resource.Location)
+			indexes = append(indexes, server.Resource.ResourceIndex)
+		}
+	}
+	n := len(indexes)
+	slices.Sort(locations)
+	slices.Sort(indexes)
+	locations, indexes = slices.Compact(locations), slices.Compact(indexes)
+	if len(locations) < 2 || len(indexes) == n {
+		return nil, false
+	}
+
+	location := locations[p.index/len(indexes)%len(locations)]
+	index := indexes[p.index%len(indexes)]
+	for _, server := range servers { // sorted by resource index, name and ID
+		if server.Resource.Location == location && server.Resource.ResourceIndex == index {
+			return server, true
+		}
+	}
+	return nil, true
 }
 
 // eligibleServers returns the servers in the pair's location, or in its network zone if none are in its location.

@@ -234,6 +234,35 @@ func moves(pairs ...[2]int) Plan {
 	return Plan{Actions: actions}
 }
 
+// zoneServers returns n servers in a location of network zone fr-par, with IDs firstID to firstID+n-1 and resource
+// indexes 0 to n-1, like the servers of one zone of a Scaleway region.
+func zoneServers(state resource.Status, location string, firstID int64, n int) []*resource.WithStatus[resource.Server] {
+	servs := make([]*resource.WithStatus[resource.Server], n)
+	for i := range n {
+		serv := resource.Server{
+			ServerName: fmt.Sprintf("mock-server-%d", firstID+int64(i)), MockID: firstID + int64(i),
+			Location: location, NetworkZone: "fr-par", Provider: resource.ProviderNameMock, ResourceIndex: i,
+		}
+		servs[i] = resource.NewWithStatus(serv, resource.State{Status: state})
+	}
+	return servs
+}
+
+// unhealthy returns the servers with an unhealthy status.
+func unhealthy(servs []*resource.WithStatus[resource.Server]) []*resource.WithStatus[resource.Server] {
+	for i, s := range servs {
+		servs[i] = resource.NewWithStatus(s.Resource, resource.State{Status: resource.StatusUnhealthy})
+	}
+	return servs
+}
+
+// excludedPar11 returns servers par1-0..2 (IDs 100-102) and par2-0..2 (IDs 200-202) without par1-1, as if it had
+// an exclude tag such as flipper_disable.
+func excludedPar11() []*resource.WithStatus[resource.Server] {
+	par1 := zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3)
+	return slices.Concat(par1[:1], par1[2:], zoneServers(resource.StatusHealthy, "fr-par-2", 200, 3))
+}
+
 func TestPlanPairs(t *testing.T) {
 	t.Parallel()
 
@@ -251,6 +280,61 @@ func TestPlanPairs(t *testing.T) {
 			),
 			floatingIPs:  flipPairs("fr-par", "fr-par", "", ""),
 			expectedPlan: moves([2]int{0, 0}, [2]int{1, 1}),
+		},
+		{
+			name: "regional_zones", // pairs fill zone 1, then zone 2: pairs 3 and 4 were on par2-1 and par1-2
+			servers: slices.Concat(
+				zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3),
+				zoneServers(resource.StatusHealthy, "fr-par-2", 200, 3),
+			),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "100", "101", "102", "201", "102", "202"),
+			expectedPlan: moves([2]int{3, 200}, [2]int{4, 201}),
+		},
+		{
+			name: "regional_zones_fewer_pairs", // both pairs in zone 1
+			servers: slices.Concat(
+				zoneServers(resource.StatusHealthy, "fr-par-1", 100, 2),
+				zoneServers(resource.StatusHealthy, "fr-par-2", 200, 2),
+			),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "", ""),
+			expectedPlan: moves([2]int{0, 100}, [2]int{1, 101}),
+		},
+		{
+			name: "regional_three_zones", // zone 3 has no pairs
+			servers: slices.Concat(
+				zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3),
+				zoneServers(resource.StatusHealthy, "fr-par-2", 200, 3),
+				zoneServers(resource.StatusHealthy, "fr-par-3", 300, 3),
+			),
+			floatingIPs: flipPairs("fr-par", "fr-par", "", "", "", "", "", ""),
+			expectedPlan: moves(
+				[2]int{0, 100}, [2]int{1, 101}, [2]int{2, 102}, [2]int{3, 200}, [2]int{4, 201}, [2]int{5, 202},
+			),
+		},
+		{
+			name: "regional_zones_server_down", // only pair 1 moves, to the first server with the fewest pairs
+			servers: slices.Concat(
+				zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3)[0:1],
+				unhealthy(zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3)[1:2]),
+				zoneServers(resource.StatusHealthy, "fr-par-1", 100, 3)[2:],
+				zoneServers(resource.StatusHealthy, "fr-par-2", 200, 3),
+			),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "100", "101", "102", "200", "201", "202"),
+			expectedPlan: moves([2]int{1, 100}),
+		},
+		{
+			// par1-1 is excluded, so not in the state: flipper leaves the IPs on it, and the other pairs stay.
+			name:         "regional_zones_server_excluded",
+			servers:      excludedPar11(),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "100", "101", "102", "200", "201", "202"),
+			expectedPlan: moves(),
+		},
+		{
+			// With par1-1 excluded, its pair goes to the first server with the fewest pairs, and the other pairs stay.
+			name:         "regional_zones_server_excluded_unassigned",
+			servers:      excludedPar11(),
+			floatingIPs:  flipPairs("fr-par", "fr-par", "100", "", "102", "200", "201", "202"),
+			expectedPlan: moves([2]int{1, 100}),
 		},
 		{
 			name:        "more_pairs_than_servers",
