@@ -21,7 +21,8 @@ type Server struct {
 	shutdownTimeout time.Duration
 	logger          *slog.Logger
 
-	mux *http.ServeMux
+	mux     *http.ServeMux
+	handler http.Handler
 
 	staticFS fs.FS
 	template *template.Engine
@@ -49,6 +50,7 @@ func New(opts ...Option) (*Server, error) {
 
 	s.template = s.template.WithAssets(s.staticFS)
 	s.registerRoutes()
+	s.handler = withCompression(s.mux)
 
 	return s, nil
 }
@@ -105,7 +107,7 @@ func WithRoutes(register func(mux *http.ServeMux, t *template.Engine)) Option {
 
 // ServeHTTP implements the http.Handler interface.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mux.ServeHTTP(w, r)
+	s.handler.ServeHTTP(w, r)
 }
 
 // ListenAndServe listens on the configured address and serves requests.
