@@ -738,3 +738,71 @@ func TestUptimeStrip(t *testing.T) {
 	assert.Equal(t, "1,200", thousands(1200))
 	assert.Equal(t, "12,345,678", thousands(12345678))
 }
+
+// TestSimulate checks what the simulator shows, and that it never changes the monitor's state.
+func TestSimulate(t *testing.T) {
+	t.Parallel()
+	d := New(state.NewMemoryStore(0), slog.New(slog.DiscardHandler))
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "Group", Provider: "mock"})
+	// The floating IP is on server-1, the only healthy server.
+	monitorState := testState("1")
+	d.recorder.StateUpdated("g", monitorState)
+	groups, err := d.store.Groups(context.Background())
+	require.NoError(t, err)
+	s, ok := d.recorder.PlanState("g")
+	require.True(t, ok)
+
+	sim := simulate(groups[0], s, nil, nil)
+	assert.Empty(t, sim.Moves)
+	assert.False(t, sim.Changed)
+	assert.Equal(t, "Pick servers above to see where their floating IPs would go.", sim.Summary)
+
+	// server-1 fails and server-2 recovers: the floating IP moves to server-2.
+	sim = simulate(groups[0], s, map[string]bool{"1": true}, map[string]bool{"2": true})
+	require.Len(t, sim.Moves, 1)
+	assert.Equal(t, "2", sim.Moves[0].ServerID)
+	assert.Equal(t, LevelError, sim.Moves[0].FromLevel)
+	assert.Equal(t, LevelOK, sim.Moves[0].ToLevel)
+	assert.Equal(t, "1 floating IP would move:", sim.Summary)
+	assert.Equal(t, SimulatedServer{ID: "1", Name: "server-1", Level: LevelError, Status: "unhealthy", Was: "healthy"},
+		sim.Servers[0])
+	require.NotNil(t, sim.Diagram)
+	assert.Equal(t, "unhealthy (simulated)", sim.Diagram.Servers[0].Sub)
+	assert.Equal(t, "healthy (simulated)", sim.Diagram.Servers[1].Sub)
+
+	// The monitor's state, and the recorder's copy of it, are untouched.
+	assert.Equal(t, resource.StatusHealthy, monitorState.Servers["1"].Status())
+	assert.Equal(t, resource.StatusUnhealthy, monitorState.Servers["2"].Status())
+	again, _ := d.recorder.PlanState("g")
+	assert.Same(t, monitorState.Servers["1"], again.Servers["1"])
+	assert.Equal(t, resource.StatusHealthy, again.Servers["1"].Status())
+	again2 := simulate(groups[0], again, nil, nil)
+	assert.Empty(t, again2.Moves)
+}
+
+func TestSimulateHandler(t *testing.T) {
+	t.Parallel()
+	d := New(state.NewMemoryStore(0), slog.New(slog.DiscardHandler))
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "Group", Provider: "mock"})
+	mux := http.NewServeMux()
+	d.RegisterRoutes(mux, template.NewEmbedded())
+	get := func(path string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Code, rec.Body.String()
+	}
+
+	// Nothing to simulate before the monitor reported the group's resources.
+	status, _ := get("/dashboard/simulate?group=g")
+	assert.Equal(t, http.StatusNotFound, status)
+
+	d.recorder.StateUpdated("g", testState("1"))
+	status, body := get("/dashboard/simulate?group=g&down=1&up=2,nope")
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, "1 floating IP would move:")
+	assert.Contains(t, body, `data-sim-server="1" data-status="healthy" aria-pressed="true"`)
+
+	status, _ = get("/dashboard/simulate?group=nope")
+	assert.Equal(t, http.StatusNotFound, status)
+}

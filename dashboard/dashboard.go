@@ -77,6 +77,7 @@ func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) 
 	})
 	mux.HandleFunc("GET /activity", d.handleActivity(template.Page[ActivityData](engine, "activity")))
 	mux.HandleFunc("GET /dashboard/server", d.handleServerDetail(template.Page[ServerDetail](engine, "dashboard")))
+	mux.HandleFunc("GET /dashboard/simulate", d.handleSimulate(template.Page[Simulation](engine, "dashboard")))
 }
 
 func (d *Dashboard) handlePage(page template.PageTemplate[PageData]) http.HandlerFunc {
@@ -148,6 +149,42 @@ func (d *Dashboard) handleServerDetail(detail template.PageTemplate[ServerDetail
 			d.internalError(w, err)
 		}
 	}
+}
+
+// handleSimulate serves a simulation of a group as an HTML fragment: what Flipper would do with the servers in the
+// comma-separated "down" unhealthy and those in "up" healthy.
+func (d *Dashboard) handleSimulate(page template.PageTemplate[Simulation]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		groups, err := d.store.Groups(r.Context())
+		if err != nil {
+			d.internalError(w, err)
+			return
+		}
+		i := slices.IndexFunc(groups, func(g state.Group) bool { return g.ID == q.Get("group") })
+		s, ok := d.recorder.PlanState(q.Get("group"))
+		if i < 0 || !ok {
+			http.Error(w, "group not found", http.StatusNotFound)
+			return
+		}
+		sim := simulate(groups[i], s, idSet(q.Get("down")), idSet(q.Get("up")))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := page.ExecuteBlock(w, "simulation", sim); err != nil {
+			d.internalError(w, err)
+		}
+	}
+}
+
+// idSet returns the IDs in a comma-separated list.
+func idSet(list string) map[string]bool {
+	ids := map[string]bool{}
+	for id := range strings.SplitSeq(list, ",") {
+		if id != "" {
+			ids[id] = true
+		}
+	}
+	return ids
 }
 
 // load returns the groups and the recent events.

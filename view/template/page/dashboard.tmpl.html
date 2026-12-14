@@ -159,19 +159,39 @@
         </button>
         {{ end }}
     </div>
-    <ul class="plan-moves">
-        {{ range .Actions }}
-        <li>
-            <span class="chip">{{ .FloatingIPName }} <span class="mono">{{ .IP }}</span></span>
-            <span class="plan-server lvl-{{ or .FromLevel "unknown" }}"><span class="dot"></span>{{ or .FromServerName "unassigned" }}</span>
-            <svg class="plan-arrow" viewBox="0 0 24 10" aria-label="moves to"><path d="M1 5h20M16 1.5l5 3.5-5 3.5"></path></svg>
-            <span class="plan-server lvl-{{ or .ToLevel "unknown" }}"><span class="dot"></span>{{ .ServerName }}</span>
-        </li>
-        {{ end }}
-    </ul>
+    {{ template "plan_moves" .Actions }}
     {{ if .Error }}<pre class="text-error">{{ .Error }}</pre>{{ end }}
     {{ with .Diagram }}<div class="plan-diagram" hidden>{{ template "plan_diagram" . }}</div>{{ end }}
 </li>
+{{ end }}
+
+{{/* "plan_moves" lists the moves of a plan ([]PlanActionView), with the health of the servers. */}}
+{{ define "plan_moves" }}
+<ul class="plan-moves">
+    {{ range . }}
+    <li>
+        <span class="chip">{{ .FloatingIPName }} <span class="mono">{{ .IP }}</span></span>
+        <span class="plan-server lvl-{{ or .FromLevel "unknown" }}"><span class="dot"></span>{{ or .FromServerName "unassigned" }}</span>
+        <svg class="plan-arrow" viewBox="0 0 24 10" aria-label="moves to"><path d="M1 5h20M16 1.5l5 3.5-5 3.5"></path></svg>
+        <span class="plan-server lvl-{{ or .ToLevel "unknown" }}"><span class="dot"></span>{{ .ServerName }}</span>
+    </li>
+    {{ end }}
+</ul>
+{{ end }}
+
+{{/* "simulation" shows what Flipper would do if servers changed health (a Simulation), in a group's card. */}}
+{{ define "simulation" }}
+<div class="sim-head">
+    <strong>What if…</strong>
+    <span class="muted">Click servers to mark them as failed, or as healthy again. This runs Flipper's planner on a copy of the group: nothing is changed.</span>
+    <button type="button" class="sim-close" data-close-simulator aria-label="Close the simulation">✕</button>
+</div>
+<div class="sim-servers">
+    {{ range .Servers }}<button type="button" class="sim-server lvl-{{ .Level }}" data-sim-server="{{ .ID }}" data-status="{{ or .Was .Status }}" aria-pressed="{{ if .Was }}true{{ else }}false{{ end }}"><span class="dot"></span>{{ .Name }}{{ if .Was }} <span class="sim-was">{{ .Was }} → {{ .Status }}</span>{{ end }}</button>{{ end }}
+</div>
+<p class="sim-result{{ if not .Moves }} muted{{ end }}">{{ .Summary }}</p>
+{{ with .Moves }}{{ template "plan_moves" . }}{{ end }}
+{{ with .Diagram }}<div class="plan-diagram">{{ template "plan_diagram" . }}</div>{{ end }}
 {{ end }}
 
 {{/* "plan_diagram" draws a plan: floating IPs on the left, the servers involved on the right. */}}
@@ -226,7 +246,10 @@
         {{ with .Availability }}
         · {{ template "availability" . }} of checks passed {{ .Period }}
         {{ end }}
+        {{ if .Servers }}· <button type="button" class="link-button" data-toggle-simulator>What if a server fails?</button>{{ end }}
     </p>
+    {{/* Filled by the script, and left alone by live updates (data-preserve). */}}
+    <div class="simulator" data-key="sim-{{ .ID }}" data-group="{{ .ID }}" data-preserve hidden></div>
 
     {{ if .PollError }}
     <div class="callout lvl-warn">

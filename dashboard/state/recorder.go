@@ -36,6 +36,9 @@ type Recorder struct {
 
 	// groups are the working copies of the group snapshots, written through to the store on every change.
 	groups map[string]*Group
+	// states are copies of the monitor's latest state of each group, to simulate plans on. The maps are their own,
+	// the servers are shared with the monitor: their status is updated atomically, and they must not be changed.
+	states map[string]plan.State
 }
 
 var _ monitor.Hooks = (*Recorder)(nil)
@@ -51,7 +54,20 @@ func NewRecorder(store Store, logger *slog.Logger, listener Listener) *Recorder 
 		listener: listener,
 		now:      time.Now,
 		groups:   make(map[string]*Group),
+		states:   make(map[string]plan.State),
 	}
+}
+
+// PlanState returns a copy of the monitor's latest state of the group, to simulate plans on, and false if there is
+// none yet. Its servers are shared with the monitor: replace them in the copy instead of changing them.
+func (r *Recorder) PlanState(groupID string) (plan.State, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.states[groupID]
+	if !ok {
+		return plan.State{}, false
+	}
+	return s.Clone(), true
 }
 
 // recoverPanic stops a panic in the dashboard from reaching the monitor, which calls the hooks on its own
@@ -161,9 +177,12 @@ func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 	defer r.recoverPanic("StateUpdated")
 	servers := state.ServersAsSlice()
 	flips := state.FloatingIPsAsSlice()
+	// The monitor keeps changing its state after this call: the copy has its own maps.
+	copied := state.Clone()
 	defaults := defaultTargets(state)
 
 	r.update(groupID, func(g *Group) []Event {
+		r.states[groupID] = copied
 		prev := g.Clone()
 		g.Servers = make([]Server, 0, len(servers))
 		for _, s := range servers {
@@ -355,6 +374,11 @@ func (a Action) String() string {
 		from = "unassigned"
 	}
 	return fmt.Sprintf("%s (%s): %s → %s", a.FloatingIPName, a.IP, from, a.ServerName)
+}
+
+// ResolveActions describes the actions of a plan for the group, with the names of what they move.
+func (g Group) ResolveActions(p plan.Plan) []Action {
+	return resolveActions(&g, p)
 }
 
 func resolveActions(g *Group, p plan.Plan) []Action {

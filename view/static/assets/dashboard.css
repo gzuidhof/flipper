@@ -972,3 +972,40 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 .incident-failing { grid-column: 2; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; overflow-wrap: anywhere; }
 .incidents-none { margin-top: 0.6em; font-size: 0.85rem; }
 .incident-summary { color: var(--lvl); }
+
+/* ---- What-if simulator, in a group's card ---- */
+
+.simulator { margin-top: 0.9em; padding: 0.8em 0.9em; border: 1px dashed var(--faint-2); border-radius: 6px; background: var(--surface); }
+.simulator[hidden] { display: none; }
+.sim-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.7em; }
+.sim-head .muted { flex: 1; font-size: 0.8rem; }
+.sim-close {
+    width: 1.8em;
+    height: 1.8em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+.sim-close:hover { border-color: var(--ink); }
+.sim-servers { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0.7em 0; }
+.sim-server {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.25em 0.65em;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.sim-server:hover { border-color: var(--faint); }
+.sim-server:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.sim-server[aria-pressed="true"] { border-color: var(--lvl); background: var(--lvl-bg); }
+.sim-was { color: var(--lvl); font-size: 0.72rem; font-weight: 600; }
+.sim-result { margin-bottom: 0.5em; font-size: 0.85rem; }

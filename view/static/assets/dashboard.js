@@ -66,6 +66,8 @@
     };
     const morphNode = (from, to) => {
         if (from.nodeType === Node.ELEMENT_NODE) {
+            // Elements the script fills itself (data-preserve) are left alone.
+            if (from.hasAttribute("data-preserve")) return;
             morphAttributes(from, to);
             morphChildren(from, to);
         } else if (from.nodeValue !== to.nodeValue) {
@@ -244,6 +246,71 @@
         storage.set("flipper.collapsedGroups", JSON.stringify([...collapsedGroups]));
         applyGroupCollapse();
         placeGraphCopies(); // The graph of an expanded group can be measured again.
+    });
+
+    // What-if simulations, by group ID: the servers whose health is simulated, "down" or "up". A group's simulator
+    // is left alone by live updates (data-preserve), and loaded again after each while it is open.
+    const sims = new Map();
+    const simBox = (groupID) => target.querySelector('.simulator[data-group="' + CSS.escape(groupID) + '"]');
+    const loadSim = async (groupID) => {
+        const sim = sims.get(groupID);
+        const box = simBox(groupID);
+        if (!sim || !box) { sims.delete(groupID); return; }
+        if (sim.loading) { sim.again = true; return; }
+        sim.loading = true;
+        const query = new URLSearchParams({ group: groupID });
+        for (const health of ["down", "up"]) {
+            const ids = [...sim.health].filter(([, h]) => h === health).map(([id]) => id);
+            if (ids.length) query.set(health, ids.join(","));
+        }
+        try {
+            const res = await fetch("/dashboard/simulate?" + query, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+            const html = res.ok ? await res.text() : '<p class="muted">Nothing to simulate yet: Flipper is still starting.</p>';
+            if (sims.get(groupID) === sim) morphInto(box, html);
+        } catch {
+            // Keep what is shown, the next live update tries again.
+        } finally {
+            sim.loading = false;
+            if (sim.again) { sim.again = false; loadSim(groupID); }
+        }
+    };
+    const closeSim = (groupID) => {
+        sims.delete(groupID);
+        const box = simBox(groupID);
+        if (box) { box.hidden = true; box.replaceChildren(); }
+        applySimToggles();
+    };
+    const applySimToggles = () => {
+        for (const button of target.querySelectorAll("[data-toggle-simulator]")) {
+            const box = button.closest("section.group")?.querySelector(".simulator");
+            button.setAttribute("aria-expanded", String(Boolean(box && sims.has(box.dataset.group))));
+        }
+    };
+    dash.addEventListener("click", (e) => {
+        const toggle = e.target.closest("[data-toggle-simulator]");
+        if (toggle) {
+            const box = toggle.closest("section.group").querySelector(".simulator");
+            const groupID = box.dataset.group;
+            if (sims.has(groupID)) { closeSim(groupID); return; }
+            sims.set(groupID, { health: new Map() });
+            box.hidden = false;
+            box.innerHTML = '<p class="muted">Loading…</p>';
+            applySimToggles();
+            loadSim(groupID);
+            return;
+        }
+        const close = e.target.closest("[data-close-simulator]");
+        if (close) { closeSim(close.closest(".simulator").dataset.group); return; }
+        const server = e.target.closest("[data-sim-server]");
+        if (server) {
+            const groupID = server.closest(".simulator").dataset.group;
+            const sim = sims.get(groupID);
+            if (!sim) return;
+            const id = server.dataset.simServer;
+            // A healthy server fails, an unhealthy (or unknown) one recovers; clicking again undoes it.
+            if (!sim.health.delete(id)) sim.health.set(id, server.dataset.status === "healthy" ? "down" : "up");
+            loadSim(groupID);
+        }
     });
 
     // Expanded plan diagrams, by plan key. Live updates render them closed, so they are opened again after each.
@@ -547,6 +614,7 @@
     const refresh = () => {
         localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
         applyGraphFocus(); applyMarks(); applyTabStatus(); applyActivityFilter(); applyGroupCollapse(); placeGraphCopies();
+        applySimToggles();
     };
     refresh();
     setInterval(tick, 1000);
@@ -926,6 +994,7 @@
         refresh();
         refreshTip();
         loadPanel();
+        for (const groupID of [...sims.keys()]) loadSim(groupID);
         checkStale();
     };
     const onCheck = (e) => {
