@@ -237,13 +237,13 @@ func moves(pairs ...[2]int) Plan {
 // zoneServers returns n servers in a location of network zone fr-par, with IDs firstID to firstID+n-1 and resource
 // indexes 0 to n-1, like the servers of one zone of a Scaleway region.
 func zoneServers(state resource.Status, location string, firstID int64, n int) []*resource.WithStatus[resource.Server] {
-	servs := servers(state, location, "fr-par")
+	servs := make([]*resource.WithStatus[resource.Server], n)
 	for i := range n {
 		serv := resource.Server{
 			ServerName: fmt.Sprintf("mock-server-%d", firstID+int64(i)), MockID: firstID + int64(i),
 			Location: location, NetworkZone: "fr-par", Provider: resource.ProviderNameMock, ResourceIndex: i,
 		}
-		servs = append(servs, resource.NewWithStatus(serv, resource.State{Status: state}))
+		servs[i] = resource.NewWithStatus(serv, resource.State{Status: state})
 	}
 	return servs
 }
