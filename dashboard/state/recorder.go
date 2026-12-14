@@ -169,7 +169,7 @@ func (r *Recorder) StateUpdated(groupID string, state plan.State) {
 		for _, s := range servers {
 			srv := serverFromResource(s)
 			if old := prev.server(srv.ID); old != nil {
-				srv.Checks = old.Checks
+				srv.Checks, srv.Incidents = old.Checks, old.Incidents
 			}
 			g.Servers = append(g.Servers, srv)
 		}
@@ -240,23 +240,31 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 		if !update.ServerStateChanged {
 			return nil
 		}
-		srv.StatusSince = update.ServerState.LastUpdated
+		srv.StatusSince = cmp.Or(update.ServerState.LastUpdated, r.now())
 
 		switch {
 		case update.ServerState.Status == resource.StatusUnhealthy:
 			var failing []string
 			for _, c := range srv.Checks {
 				if c.State == string(checker.StateUnhealthy) {
-					failing = append(failing, c.DisplayName+": "+c.LastError)
+					name := c.DisplayName
+					if c.IPVersion != "" {
+						name += " (" + c.IPVersion + ")"
+					}
+					failing = append(failing, name+": "+c.LastError)
 				}
 			}
+			srv.startIncident(srv.StatusSince, failing)
 			return []Event{{Level: LevelError, Message: fmt.Sprintf("Server %s became unhealthy.", srv.Name),
 				Detail: strings.Join(failing, "\n"), ServerID: srv.ID, ServerName: srv.Name}}
 		case update.ServerState.Status == resource.StatusHealthy &&
 			update.PreviousServerState.Status == resource.StatusUnhealthy:
+			srv.endIncident(srv.StatusSince)
 			return []Event{{Level: LevelSuccess, Message: fmt.Sprintf("Server %s became healthy again.", srv.Name),
 				ServerID: srv.ID, ServerName: srv.Name}}
 		case update.ServerState.Status == resource.StatusHealthy:
+			// Healthy after its status was unknown (e.g. its checker was replaced): an incident still open ends.
+			srv.endIncident(srv.StatusSince)
 			return []Event{{Level: LevelInfo, Message: fmt.Sprintf("Server %s is healthy.", srv.Name),
 				ServerID: srv.ID, ServerName: srv.Name}}
 		default:

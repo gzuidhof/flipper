@@ -67,6 +67,8 @@ type ServerView struct {
 	Mini *Chart
 	// Availability is the share of check results that passed in the last 24 hours, nil without history.
 	Availability *Availability
+	// Incidents summarizes the periods the server was unhealthy in the last 7 days, nil without any.
+	Incidents *IncidentSummary
 }
 
 // FloatingIPView is a floating IP prepared for display.
@@ -281,6 +283,7 @@ func buildGroupView(g state.Group, hist historyFunc, w chartWindow) GroupView {
 			}
 		}
 		sv.Availability = server.finish()
+		_, sv.Incidents = incidentsFor(s, w.Until, incidentSpan)
 		gv.Servers = append(gv.Servers, sv)
 	}
 

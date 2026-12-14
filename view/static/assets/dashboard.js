@@ -612,14 +612,21 @@
     };
     const showTip = (el) => {
         const d = el.dataset;
-        const result = d.kind === "bucket" ? null : resultOf(el);
-        if (d.kind !== "bucket" && !result) { hideTip(); return; }
+        // Chart points and hours of the uptime strip summarize many results; bars and bubbles are a single one.
+        const summary = d.kind === "bucket" || d.kind === "uptime";
+        const result = summary ? null : resultOf(el);
+        if (!summary && !result) { hideTip(); return; }
         const at = result ? result.at : new Date(d.at);
         const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
         tip.replaceChildren();
         const name = el.closest("[data-tip-name]");
         if (name) tipLine("tip-name", name.dataset.tipName);
-        if (d.kind === "bucket") {
+        if (d.kind === "uptime") {
+            // An hour of the uptime strip.
+            tip.dataset.ok = String(el.classList.contains("lvl-ok") || el.classList.contains("lvl-unknown"));
+            tipLine("tip-time", fmtDay(at) + " " + fmtHM(at) + "–" + fmtHM(new Date(d.to)));
+            tipLine("tip-result", d.title);
+        } else if (d.kind === "bucket") {
             // A chart point: the results of a period of time.
             const failures = Number(d.failures);
             const passed = Number(d.count) - failures;

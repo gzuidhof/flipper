@@ -685,3 +685,56 @@ func TestGroupStatusLevel(t *testing.T) {
 	assert.Equal(t, LevelError, groupStatus(group(1, 2)).Level)
 	assert.Equal(t, LevelError, groupStatus(group(0, 1)).Level)
 }
+
+func TestIncidentsFor(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	s := state.Server{Incidents: []state.Incident{
+		// Outside the span.
+		{Start: now.Add(-9 * 24 * time.Hour), End: now.Add(-8 * 24 * time.Hour)},
+		// Starts before the span: only the part within it counts.
+		{Start: now.Add(-7*24*time.Hour - time.Hour), End: now.Add(-7*24*time.Hour + 10*time.Minute)},
+		{Start: now.Add(-2 * time.Hour), End: now.Add(-2*time.Hour + 4*time.Minute)},
+		{Start: now.Add(-time.Minute)},
+	}}
+	views, summary := incidentsFor(s, now, incidentSpan)
+	require.Len(t, views, 3)
+	assert.True(t, views[0].Ongoing) // Newest first.
+	assert.Equal(t, "1m", views[0].Duration)
+	assert.Equal(t, "4m", views[1].Duration)
+	assert.Equal(t, "1h 10m", views[2].Duration)
+	assert.Equal(t, &IncidentSummary{Count: 3, Down: "15m", Ongoing: true}, summary)
+	assert.Equal(t, "3 incidents in the last 7 days · 15m unhealthy", summary.Text())
+
+	views, summary = incidentsFor(state.Server{}, now, incidentSpan)
+	assert.Nil(t, views)
+	assert.Nil(t, summary)
+}
+
+func TestUptimeStrip(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 10, 12, 30, 0, 0, time.UTC)
+	store := state.NewMemoryStore(0)
+	ctx := context.Background()
+	key := state.CheckKey{GroupID: "g", ServerID: "1", CheckID: "health__ipv4"}
+	// The current hour: all passed. Two hours ago: one of two failed.
+	require.NoError(t, store.AddCheckResult(ctx, key, now.Add(-2*time.Hour), true, time.Millisecond))
+	require.NoError(t, store.AddCheckResult(ctx, key, now.Add(-2*time.Hour+time.Minute), false, 0))
+	require.NoError(t, store.AddCheckResult(ctx, key, now.Add(-time.Minute), true, time.Millisecond))
+	hist := func(k state.CheckKey, since time.Time, size time.Duration) []state.Bucket {
+		b, _ := store.CheckHistory(ctx, k, since, size)
+		return b
+	}
+
+	s := state.Server{ID: "1", Checks: []state.Check{{ID: "health__ipv4"}}}
+	strip := uptimeStrip("g", s, hist, now)
+	require.Len(t, strip.Cells, 7*24)
+	last := strip.Cells[len(strip.Cells)-1]
+	assert.Equal(t, now.Truncate(time.Hour), last.Start)
+	assert.Equal(t, LevelOK, last.Level)
+	assert.Equal(t, "1 of 1 checks passed", last.Title)
+	assert.Equal(t, LevelError, strip.Cells[len(strip.Cells)-3].Level)
+	assert.Equal(t, LevelUnknown, strip.Cells[0].Level)
+	assert.Equal(t, "1,200", thousands(1200))
+	assert.Equal(t, "12,345,678", thousands(12345678))
+}

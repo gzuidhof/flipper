@@ -950,3 +950,25 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 @media (prefers-reduced-motion: reduce) {
     #dashboard, .group-toggle::before { transition: none; }
 }
+
+/* ---- Incidents: the uptime strip and the periods a server was unhealthy ---- */
+
+.uptime { display: flex; gap: 1px; height: 26px; }
+.uptime i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--lvl); opacity: 0.85; }
+.uptime i.lvl-unknown { background: var(--surface-2); opacity: 1; }
+.uptime i:hover { opacity: 1; outline: 1px solid var(--ink); }
+.uptime-axis { display: flex; justify-content: space-between; margin-top: 0.3em; color: var(--muted); font-size: 0.72rem; }
+.incidents { margin-top: 0.7em; list-style: none; font-size: 0.85rem; }
+.incident {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.1em 0.8em;
+    padding: 0.4em 0;
+    border-top: 1px solid var(--line);
+}
+.incident:first-child { border-top: none; }
+.incident time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.incident-text { color: var(--lvl); font-weight: 600; }
+.incident-failing { grid-column: 2; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; overflow-wrap: anywhere; }
+.incidents-none { margin-top: 0.6em; font-size: 0.85rem; }
+.incident-summary { color: var(--lvl); }

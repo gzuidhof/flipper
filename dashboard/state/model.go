@@ -77,6 +77,41 @@ type Server struct {
 	StatusSince time.Time `json:"status_since,omitzero"`
 
 	Checks []Check `json:"checks"`
+	// Incidents are the periods the server was unhealthy, oldest first, for IncidentRetention.
+	Incidents []Incident `json:"incidents,omitempty"`
+}
+
+// Incidents are kept for IncidentRetention, and at most maxIncidents per server.
+const (
+	IncidentRetention = HistoryRetention
+	maxIncidents      = 50
+)
+
+// Incident is a period a server was unhealthy.
+type Incident struct {
+	Start time.Time `json:"start"`
+	// End is when the server was healthy again, zero while it still isn't.
+	End time.Time `json:"end,omitzero"`
+	// Failing are the checks that were failing when the server became unhealthy, with their errors.
+	Failing []string `json:"failing,omitempty"`
+}
+
+// startIncident records that the server became unhealthy, and forgets incidents that ended too long ago.
+func (s *Server) startIncident(at time.Time, failing []string) {
+	s.endIncident(at) // An incident still open (e.g. its end wasn't seen) ends here.
+	s.Incidents = append(s.Incidents, Incident{Start: at, Failing: failing})
+	cutoff := at.Add(-IncidentRetention)
+	s.Incidents = slices.DeleteFunc(s.Incidents, func(i Incident) bool { return !i.End.IsZero() && i.End.Before(cutoff) })
+	if over := len(s.Incidents) - maxIncidents; over > 0 {
+		s.Incidents = slices.Delete(s.Incidents, 0, over)
+	}
+}
+
+// endIncident records that the server is healthy again, ending the incident that is still open, if any.
+func (s *Server) endIncident(at time.Time) {
+	if n := len(s.Incidents); n > 0 && s.Incidents[n-1].End.IsZero() {
+		s.Incidents[n-1].End = at
+	}
 }
 
 // Check is the state of a single health check against a single server address.
@@ -239,6 +274,10 @@ func (g Group) Clone() Group {
 		g.Servers[i].Checks = slices.Clone(g.Servers[i].Checks)
 		for j := range g.Servers[i].Checks {
 			g.Servers[i].Checks[j].History = slices.Clone(g.Servers[i].Checks[j].History)
+		}
+		g.Servers[i].Incidents = slices.Clone(g.Servers[i].Incidents)
+		for j := range g.Servers[i].Incidents {
+			g.Servers[i].Incidents[j].Failing = slices.Clone(g.Servers[i].Incidents[j].Failing)
 		}
 	}
 	g.Plans = slices.Clone(g.Plans)

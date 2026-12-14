@@ -15,6 +15,10 @@ type ServerDetail struct {
 	Ranges []string
 	// RangePer describes the size of the chart's buckets, e.g. "per minute".
 	RangePer string
+	// Incidents are the periods the server was unhealthy in the last 7 days, newest first. Uptime is the share of
+	// its check results that passed per hour over that time.
+	Incidents []IncidentView
+	Uptime    UptimeStrip
 	// Week is the share of the server's check results that passed in the last 7 days, nil without history.
 	Week      *Availability
 	GroupID   string
@@ -78,6 +82,8 @@ func buildServerDetail(
 		}
 	}
 	d.Week = week.finish()
+	d.Incidents, _ = incidentsFor(sv.Server, now, incidentSpan)
+	d.Uptime = uptimeStrip(g.ID, sv.Server, hist, now)
 	slices.SortStableFunc(d.Results, func(a, b ResultRow) int { return cmp.Compare(b.At.UnixNano(), a.At.UnixNano()) })
 
 	for _, a := range g.PendingActions {

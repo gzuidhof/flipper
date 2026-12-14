@@ -345,3 +345,35 @@ func TestSplitCheckID(t *testing.T) {
 		assert.Equal(t, want, [2]string{configID, ipVersion}, id)
 	}
 }
+
+func TestServerIncidents(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var s Server
+
+	s.startIncident(start, []string{"Health (ipv4): timeout"})
+	require.Len(t, s.Incidents, 1)
+	assert.True(t, s.Incidents[0].End.IsZero())
+	s.endIncident(start.Add(5 * time.Minute))
+	assert.Equal(t, start.Add(5*time.Minute), s.Incidents[0].End)
+	// Ending again changes nothing.
+	s.endIncident(start.Add(time.Hour))
+	assert.Equal(t, start.Add(5*time.Minute), s.Incidents[0].End)
+
+	// An incident whose end wasn't seen ends when the next one starts.
+	s.startIncident(start.Add(time.Hour), nil)
+	s.startIncident(start.Add(2*time.Hour), nil)
+	require.Len(t, s.Incidents, 3)
+	assert.Equal(t, start.Add(2*time.Hour), s.Incidents[1].End)
+
+	// Incidents that ended longer ago than the retention are forgotten.
+	s.startIncident(start.Add(IncidentRetention+time.Hour), nil)
+	assert.Len(t, s.Incidents, 3)
+	assert.Equal(t, start.Add(time.Hour), s.Incidents[0].Start)
+
+	// At most maxIncidents are kept.
+	for i := range maxIncidents + 5 {
+		s.startIncident(start.Add(IncidentRetention+2*time.Hour+time.Duration(i)*time.Minute), nil)
+	}
+	assert.Len(t, s.Incidents, maxIncidents)
+}

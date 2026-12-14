@@ -316,6 +316,7 @@
         {{ with .IPv6 }}· {{ . }}{{ template "copy" . }}{{ end }}
     </p>
     {{ with .Availability }}<p class="meta">{{ template "availability" . }} of checks passed {{ .Period }}</p>{{ end }}
+    {{ with .Incidents }}<p class="meta incident-summary lvl-{{ if .Ongoing }}error{{ else }}warn{{ end }}">{{ .Text }}</p>{{ end }}
 
     <div class="chips">
         {{ range .FloatingIPs }}{{ template "fip" . }}{{ else }}<span class="muted small-text">No floating IPs</span>{{ end }}
@@ -526,6 +527,26 @@
     </p>
     {{ else }}
     <p class="muted">No results in the last {{ .Range }}.</p>
+    {{ end }}
+
+    <h3>Last 7 days</h3>
+    {{/* The share of check results that passed per hour, and the periods the server was unhealthy. */}}
+    <div class="uptime" data-tip-name="{{ .Server.Name }}" role="img" aria-label="Checks passed per hour over the last 7 days">
+        {{- range .Uptime.Cells }}<i class="lvl-{{ .Level }}" data-tip data-kind="uptime" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-title="{{ .Title }}"></i>{{ end -}}
+    </div>
+    <div class="uptime-axis"><span>7 days ago</span><span>now</span></div>
+    {{ if .Incidents }}
+    <ol class="incidents">
+        {{ range .Incidents }}
+        <li class="incident lvl-{{ if .Ongoing }}error{{ else }}warn{{ end }}">
+            <time class="mono" datetime="{{ template "iso" .Start }}" data-clock>{{ .Start.UTC.Format "15:04:05" }} UTC</time>
+            <span class="incident-text">{{ if .Ongoing }}Unhealthy for {{ .Duration }}, still is{{ else }}Unhealthy for {{ .Duration }}{{ end }}</span>
+            {{ with .Failing }}<span class="incident-failing">{{ join "; " . }}</span>{{ end }}
+        </li>
+        {{ end }}
+    </ol>
+    {{ else }}
+    <p class="muted incidents-none">No incidents in the last 7 days.</p>
     {{ end }}
 
     <h3>Checks</h3>
