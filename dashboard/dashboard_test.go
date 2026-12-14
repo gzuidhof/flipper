@@ -177,23 +177,6 @@ func TestStreamView(t *testing.T) {
 	assert.Equal(t, all, firstUpdate("?view=nonsense"))
 }
 
-func TestHistoryBubbles(t *testing.T) {
-	t.Parallel()
-	var history []SampleView
-	for i := range 25 {
-		history = append(history, SampleView{Sample: state.Sample{OK: i != 24, Error: "boom"}})
-	}
-
-	bubbles := historyBubblesFor(history)
-	require.Len(t, bubbles, historyBubbles)
-	last := bubbles[len(bubbles)-1]
-	assert.Equal(t, serverWidth-14, last.CX)
-	assert.False(t, last.OK)
-	assert.Equal(t, "boom", last.Error)
-	assert.Equal(t, last.CX-historyBubbleStep, bubbles[len(bubbles)-2].CX)
-	assert.Empty(t, historyBubblesFor(nil))
-}
-
 func TestBuildChart(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -423,9 +406,9 @@ func TestRenderCharts(t *testing.T) {
 	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
 	assert.Contains(t, page.String(), `data-kind="bucket" data-at=`)
 	assert.Contains(t, page.String(), `data-count="4" data-failures="1" data-avg="2.0 ms" data-max="3.0 ms"`)
-	// The bars and bubbles only carry an index into the check's results, which are in the page once as JSON.
-	assert.Contains(t, page.String(), `data-results="g/1/health__ipv4"`)
-	assert.Contains(t, page.String(), `data-tip data-i="0"`)
+	// The bars and bubbles are drawn by the script from the check's results, which are in the page once as JSON.
+	assert.Contains(t, page.String(), `<span class="hist" data-key="hist-g/1/health__ipv4" data-tip-name="Health v4 · server-1" data-results="g/1/health__ipv4" data-draw="bars"></span>`)
+	assert.Contains(t, page.String(), `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(366 56)" data-draw="bubbles" data-step="7" data-max="20" data-r="2.5"></g>`)
 	_, after, found := strings.Cut(page.String(), `<script type="application/json" data-results-for="g/1/health__ipv4">`)
 	require.True(t, found)
 	text, _, _ := strings.Cut(after, "</script>")

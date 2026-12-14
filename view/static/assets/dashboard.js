@@ -70,7 +70,8 @@
             // left out (data-omitted): it only has the view the page shows.
             if (from.hasAttribute("data-preserve") || (to.nodeType === Node.ELEMENT_NODE && to.hasAttribute("data-omitted"))) return;
             morphAttributes(from, to);
-            morphChildren(from, to);
+            // Result strips (data-draw) are drawn by the script, see drawStrips.
+            if (!from.hasAttribute("data-draw")) morphChildren(from, to);
         } else if (from.nodeValue !== to.nodeValue) {
             from.nodeValue = to.nodeValue;
         }
@@ -124,6 +125,45 @@
         const tpl = document.createElement("template");
         tpl.innerHTML = html;
         morphChildren(parent, tpl.content);
+    };
+
+    // Result strips are drawn from the check's results in the page (see ResultsData) instead of being sent with
+    // every live update: bars for all results, or bubbles for the most recent ones. They are morphed like a live
+    // update, so a new result is added without restarting the animations of the others.
+    const drawStrips = (root) => {
+        const parsed = new Map();
+        for (const el of root.querySelectorAll("[data-draw]")) {
+            const host = el.closest("[data-results]");
+            if (!host) continue;
+            const key = host.dataset.results;
+            if (!parsed.has(key)) {
+                const script = root.querySelector('script[data-results-for="' + CSS.escape(key) + '"]');
+                let data = null;
+                try { data = script && JSON.parse(script.textContent); } catch { /* Drawn empty. */ }
+                parsed.set(key, data);
+            }
+            const results = parsed.get(key)?.r || [];
+            const seen = new Map();
+            const resultKey = (r) => {
+                const k = "r-" + r[0];
+                const n = seen.get(k) || 0;
+                seen.set(k, n + 1);
+                return n ? k + "-" + n : k;
+            };
+            const tpl = document.createElement("template");
+            if (el.dataset.draw === "bars") {
+                tpl.innerHTML = results.map((r, i) =>
+                    '<i class="' + (r[1] ? "ok" : "bad") + '" data-key="' + resultKey(r) + '" data-tip data-i="' + i + '"></i>').join("");
+                morphChildren(el, tpl.content);
+            } else {
+                const step = Number(el.dataset.step), first = Math.max(0, results.length - Number(el.dataset.max));
+                const shown = results.slice(first);
+                tpl.innerHTML = "<svg>" + shown.map((r, j) =>
+                    '<circle class="g-bubble' + (r[1] ? "" : " g-bubble-bad") + '" cx="' + -(shown.length - 1 - j) * step
+                    + '" r="' + el.dataset.r + '" data-key="' + resultKey(r) + '" data-tip data-i="' + (first + j) + '"></circle>').join("") + "</svg>";
+                morphChildren(el, tpl.content.firstChild);
+            }
+        }
     };
 
     const dash = document.querySelector(".dash");
@@ -648,7 +688,7 @@
     };
 
     const refresh = () => {
-        localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
+        drawStrips(target); localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
         applyGraphFocus(); applyMarks(); applyTabStatus(); applyActivityFilter(); applyGroupCollapse(); placeGraphCopies();
         applySimToggles();
     };

@@ -122,16 +122,16 @@ type GraphCheck struct {
 	SwatchX int
 	Label   string
 	Title   string
-	History []GraphSample
+	// Strip is where the check's most recent results are drawn, as bubbles. The script draws them from the
+	// check's results in the page.
+	Strip GraphStrip
 }
 
-// GraphSample is a past check result, drawn as a bubble.
-type GraphSample struct {
-	SampleView
-	// Index is the index of the result in the check's history, for its tooltip.
-	Index int
-	CX    int
-	R     float64
+// GraphStrip is a row of the most recent results of a check, drawn by the script: up to Max bubbles of radius R,
+// Step apart, the newest at X.
+type GraphStrip struct {
+	X, Step, Max int
+	R            float64
 }
 
 // GraphEdge is a line from a floating IP to a server.
@@ -287,7 +287,7 @@ func serverNode(s ServerView, window chartWindow) GraphServer {
 			SwatchX:   checkSwatchX,
 			Label:     shortCheckLabel(c.Check),
 			Title:     checkTitle(c),
-			History:   historyBubblesFor(c.Samples),
+			Strip:     GraphStrip{X: serverWidth - 14, Step: historyBubbleStep, Max: historyBubbles, R: historyBubbleRadius},
 		})
 	}
 	height := headHeight + len(s.Checks)*checkRowHeight
@@ -412,23 +412,6 @@ func fipSub(f FloatingIPView) GraphText {
 		text += " · unassigned"
 	}
 	return GraphText{Text: truncate(text, fipSubMax), Full: text}
-}
-
-// historyBubblesFor lays out the most recent samples right-aligned in a check row.
-func historyBubblesFor(history []SampleView) []GraphSample {
-	first := max(0, len(history)-historyBubbles)
-	history = history[first:]
-	bubbles := make([]GraphSample, 0, len(history))
-	last := serverWidth - 14
-	for i, s := range history {
-		bubbles = append(bubbles, GraphSample{
-			SampleView: s,
-			Index:      first + i,
-			CX:         last - (len(history)-1-i)*historyBubbleStep,
-			R:          historyBubbleRadius,
-		})
-	}
-	return bubbles
 }
 
 // Nodes are rounded rectangles; their accent strips are drawn as the part of that shape within accentSize of an

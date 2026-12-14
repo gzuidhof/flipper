@@ -376,7 +376,7 @@
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
-                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+                <span class="hist" data-key="hist-{{ .Key }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}" data-draw="bars"></span>
             </td>
         </tr>
         {{ if .LastError }}
@@ -487,8 +487,7 @@
             </g>
             {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
             <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
-            {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-key="r-{{ .At.UnixNano }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
+            <g class="g-strip" data-key="strip-{{ .Key }}" transform="translate({{ .Strip.X }} {{ .CY }})" data-draw="bubbles" data-step="{{ .Strip.Step }}" data-max="{{ .Strip.Max }}" data-r="{{ .Strip.R }}"></g>
         </g>
         {{ end }}
         {{ with .Chart }}
