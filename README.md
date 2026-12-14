@@ -143,7 +143,7 @@ server:
   # port: 9521
 ```
 
-<img src="./docs/dashboard-graph.png" alt="The dashboard's graph view: floating IPs, the servers they point at, their health checks and latency" width="49%"> <img src="./docs/dashboard-server.png" alt="The details of an unhealthy server in the dark theme: its checks, latency chart and recent results" width="49%">
+<img src="./docs/dashboard-graph.png" alt="The dashboard's graph view: floating IPs, the servers they point at, their health checks and latency" width="49%"> <img src="./docs/dashboard-server.png" alt="The details of a server in the dark theme: its floating IPs, latency chart and health checks" width="49%">
 
 The dashboard has no login: anyone who can reach it sees your server names, IP addresses and check errors. Keep it on `localhost` or a private network, or put it behind a proxy that authenticates.
 
