@@ -425,7 +425,7 @@ func TestRenderCharts(t *testing.T) {
 	}
 	// The bars and bubbles are drawn by the script from the check's results, which are in the page once as JSON.
 	assert.Contains(t, page.String(), `<span class="hist" data-key="hist-g/1/health__ipv4" data-tip-name="Health v4 · server-1" data-results="g/1/health__ipv4" data-draw="bars"></span>`)
-	assert.Contains(t, page.String(), `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(366 56)" data-draw="bubbles" data-step="7" data-max="20" data-r="2.5"></g>`)
+	assert.Contains(t, page.String(), `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(466 56)" data-draw="bubbles" data-step="7" data-max="20" data-r="2.5"></g>`)
 	_, after, found := strings.Cut(page.String(), `<script type="application/json" data-results-for="g/1/health__ipv4">`)
 	require.True(t, found)
 	text, _, _ := strings.Cut(after, "</script>")
@@ -937,7 +937,7 @@ func TestCompactGraph(t *testing.T) {
 	assert.Contains(t, html, `<svg class="graph graph-compact"`)
 	// Check results ping the dots in the compact graph too, and its bubbles are drawn by the script.
 	assert.Contains(t, html, `r="3" data-check="g/1/health__ipv4">`)
-	assert.Contains(t, html, `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(362 33)" data-draw="bubbles" data-step="6" data-max="37" data-r="2">`)
+	assert.Contains(t, html, `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(462 33)" data-draw="bubbles" data-step="6" data-max="50" data-r="2">`)
 
 	// The results for tooltips are in every view.
 	out.Reset()
