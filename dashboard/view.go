@@ -54,6 +54,38 @@ type GroupView struct {
 	ExpiringCerts []ExpiringCert
 	// window is the period of time the group's charts show.
 	window chartWindow
+	// view is the only view to render, empty for all of them. See PageData.ForView.
+	view string
+}
+
+// The views of the dashboard. A live update is rendered for the view the page shows, leaving out the others.
+const (
+	ViewGraph   = "graph"
+	ViewCompact = "compact"
+	ViewList    = "list"
+)
+
+// viewOf returns the view a page asked for, empty (all views) if it isn't one.
+func viewOf(view string) string {
+	switch view {
+	case ViewGraph, ViewCompact, ViewList:
+		return view
+	}
+	return ""
+}
+
+// Shows reports whether the view is rendered.
+func (gv GroupView) Shows(view string) bool {
+	return gv.view == "" || gv.view == view
+}
+
+// ForView returns the page with only the given view rendered, all of them if it is empty.
+func (p PageData) ForView(view string) PageData {
+	p.Groups = slices.Clone(p.Groups)
+	for i := range p.Groups {
+		p.Groups[i].view = view
+	}
+	return p
 }
 
 // ServerView is a server prepared for display, with the floating IPs that point at it.

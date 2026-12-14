@@ -291,8 +291,11 @@
     {{ if not .HasResources }}
     <p class="muted">Waiting for the first poll of the provider…</p>
     {{ else }}
-    <div class="view-graph">{{ template "graph" .Graph }}</div>
-    <div class="view-compact">{{ template "graph" .CompactGraph }}</div>
+    {{/* A live update has only the view the page shows: the others are left as they are (data-omitted), and
+         updated when the page switches to them. */}}
+    {{ if .Shows "graph" }}<div class="view-graph">{{ template "graph" .Graph }}</div>{{ else }}<div class="view-graph" data-omitted></div>{{ end }}
+    {{ if .Shows "compact" }}<div class="view-compact">{{ template "graph" .CompactGraph }}</div>{{ else }}<div class="view-compact" data-omitted></div>{{ end }}
+    {{ if .Shows "list" }}
     <div class="view-list">
     <div class="servers">
         {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
@@ -304,8 +307,6 @@
         <div class="chips">{{ range .Unassigned }}{{ template "fip" . }}{{ end }}</div>
     </div>
     {{ end }}
-    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in both views. */}}
-    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
     {{ if .Outside }}
     <div class="loose">
         <h3>Floating IPs pointed at servers outside this group</h3>
@@ -314,6 +315,9 @@
     </div>
     {{ end }}
     </div>
+    {{ else }}<div class="view-list" data-omitted></div>{{ end }}
+    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in every view. */}}
+    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
 
     <div class="group-foot">
         {{ if or .Graph.FloatingIPs .Graph.Servers }}

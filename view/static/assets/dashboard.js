@@ -66,8 +66,9 @@
     };
     const morphNode = (from, to) => {
         if (from.nodeType === Node.ELEMENT_NODE) {
-            // Elements the script fills itself (data-preserve) are left alone.
-            if (from.hasAttribute("data-preserve")) return;
+            // Elements the script fills itself (data-preserve) are left alone, and so are the views a live update
+            // left out (data-omitted): it only has the view the page shows.
+            if (from.hasAttribute("data-preserve") || (to.nodeType === Node.ELEMENT_NODE && to.hasAttribute("data-omitted"))) return;
             morphAttributes(from, to);
             morphChildren(from, to);
         } else if (from.nodeValue !== to.nodeValue) {
@@ -148,8 +149,13 @@
     }
     // The view to start in is set by a script in the page, before it is drawn. Only a view that is picked is
     // remembered, so narrow screens keep starting in the list until the graph is picked there.
+    let reconnect = () => {}; // Set once the stream is set up, below.
     const setMode = (mode, remember) => {
+        // Live updates have only the view the page shows, so the stream is opened again for the new one: its
+        // first update brings the view up to date.
+        const changed = dash.dataset.mode !== mode;
         dash.dataset.mode = mode;
+        if (changed) reconnect();
         placeGraphCopies();
         pings.replaceChildren(); // They are placed for the other view.
         for (const b of document.querySelectorAll("[data-set-mode]")) {
@@ -1010,13 +1016,14 @@
     const connect = () => {
         lastConnect = Date.now();
         if (es) es.close();
-        es = new EventSource("/v1/state/stream");
+        es = new EventSource("/v1/state/stream?view=" + encodeURIComponent(dash.dataset.mode));
         es.addEventListener("open", heard);
         es.addEventListener("error", () => setLive("off", "Reconnecting…"));
         es.addEventListener("ping", heard);
         es.addEventListener("update", onUpdate);
         es.addEventListener("check", onCheck);
     };
+    reconnect = connect;
     setInterval(checkStale, 1000);
     const onUpdate = (e) => {
         heard();

@@ -123,6 +123,60 @@ func TestHandlers(t *testing.T) {
 		readEvent())
 }
 
+// TestStreamView checks that the live updates of a view leave out the other views, for the page to keep.
+func TestStreamView(t *testing.T) {
+	t.Parallel()
+	d := New(state.NewMemoryStore(0), slog.Default())
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock"})
+	d.recorder.StateUpdated("g", testState("2"))
+	mux := http.NewServeMux()
+	d.RegisterRoutes(mux, template.NewEmbedded())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	firstUpdate := func(query string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/state/stream"+query, nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var data strings.Builder
+		reader := bufio.NewReader(resp.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			require.NoError(t, err)
+			if line == "\n" && data.Len() > 0 {
+				return data.String()
+			}
+			if after, ok := strings.CutPrefix(line, "data: "); ok {
+				data.WriteString(after)
+			}
+		}
+	}
+
+	all := firstUpdate("")
+	assert.Contains(t, all, `<div class="view-graph">`)
+	assert.Contains(t, all, `<div class="view-compact">`)
+	assert.Contains(t, all, `<div class="view-list">`)
+	assert.Equal(t, 2, strings.Count(all, `<svg class="graph"`))
+	assert.NotContains(t, all, `data-omitted`)
+
+	compact := firstUpdate("?view=compact")
+	assert.Contains(t, compact, `<div class="view-graph" data-omitted></div>`)
+	assert.Contains(t, compact, `<div class="view-compact">`)
+	assert.Equal(t, 1, strings.Count(compact, `<svg class="graph"`))
+	assert.Contains(t, compact, `<div class="view-list" data-omitted></div>`)
+	assert.Less(t, len(compact), len(all))
+
+	list := firstUpdate("?view=list")
+	assert.Contains(t, list, `<div class="view-graph" data-omitted></div>`)
+	assert.Contains(t, list, `<div class="view-list">`)
+	assert.Equal(t, all, firstUpdate("?view=nonsense"))
+}
+
 func TestHistoryBubbles(t *testing.T) {
 	t.Parallel()
 	var history []SampleView
@@ -866,4 +920,11 @@ func TestCompactGraph(t *testing.T) {
 	assert.Contains(t, html, `data-set-mode="compact"`)
 	// Check results ping the dots in the compact graph too.
 	assert.Contains(t, html, `<circle class="g-check-dot lvl-ok" cx="210" cy="17" r="4" data-check="g/1/health__ipv4">`)
+
+	// The results for tooltips are in every view.
+	out.Reset()
+	require.NoError(t, template.Page[PageData](template.NewEmbedded(), "dashboard").ExecuteBlock(&out, "dashboard",
+		page.ForView(ViewCompact)))
+	assert.Contains(t, out.String(), `data-results-for="g/1/health__ipv4"`)
+	assert.Contains(t, out.String(), `<div class="view-list" data-omitted></div>`)
 }
