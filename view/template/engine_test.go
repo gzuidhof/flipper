@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -54,4 +55,31 @@ func TestAssetURLsAreVersioned(t *testing.T) {
 	err = NewEmbedded().HomePage().ExecuteTemplate(sink, HomePageData{})
 	assert.NoError(t, err)
 	assert.Contains(t, sink.String(), `href="/static/styles.css"`)
+}
+
+func TestEmbeddedPagesAreParsedOnce(t *testing.T) {
+	e := NewEmbedded()
+	first, err := e.HomePage().template()
+	assert.NoError(t, err)
+	second, err := e.HomePage().template()
+	assert.NoError(t, err)
+	assert.Same(t, first, second)
+
+	// Templates from disk are parsed for every render, so they can be edited while the server runs.
+	disk := New(embedFS)
+	first, err = disk.HomePage().template()
+	assert.NoError(t, err)
+	second, err = disk.HomePage().template()
+	assert.NoError(t, err)
+	assert.NotSame(t, first, second)
+}
+
+func TestAssetVersionFollowsChanges(t *testing.T) {
+	assets := fstest.MapFS{"styles.css": {Data: []byte("body {}"), ModTime: time.Unix(1, 0)}}
+	p := NewEmbedded().WithAssets(assets).HomePage()
+	before := p.assetURL("styles.css")
+	assert.Equal(t, before, p.assetURL("styles.css"))
+
+	assets["styles.css"] = &fstest.MapFile{Data: []byte("body { color: red }"), ModTime: time.Unix(2, 0)}
+	assert.NotEqual(t, before, p.assetURL("styles.css"))
 }
