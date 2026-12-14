@@ -175,6 +175,15 @@
     background: var(--bg);
 }
 .group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; }
+/* The group's status hangs from the top edge of its card, like a bookmark. It stays in the header's layout (pulled
+   up over the card's padding and border), so a long group name can't run under it. */
+.group-head > .badge {
+    margin-top: calc(-0.99rem - 1px); /* The card's top padding (1.1em of its 0.9rem text) and border. */
+    padding: 0.45em 0.75em 0.35em;
+    border-top: none;
+    border-radius: 0 0 6px 6px;
+    box-shadow: 0 2px 4px -2px color-mix(in srgb, var(--lvl) 35%, transparent);
+}
 .group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.6em; }
 
 /* Groups collapse to their header. */
@@ -797,6 +806,8 @@ body.panel-open { overflow: hidden; }
 
 @media (max-width: 600px) {
     .group-head { flex-direction: column; }
+    /* Above the stacked header, still on the card's edge. */
+    .group-head > .badge { order: -1; align-self: flex-end; margin-bottom: -0.6em; }
     .event { grid-template-columns: auto 1fr; }
     .ev-dot { display: none; }
 
