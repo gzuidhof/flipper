@@ -148,7 +148,7 @@ server:
 The dashboard has no login: anyone who can reach it sees your server names, IP addresses and check errors. Keep it on `localhost` or a private network, or put it behind a proxy that authenticates.
 
 > [!NOTE]
-> The dashboard code is LLM-generated: the `dashboard` package, its templates, styles and script in `view/`, and the hooks it uses in `monitor/hooks.go`.
+> The dashboard code is LLM-generated: the `dashboard` package, and its templates, styles and script in `view/`.
 
 # Name
 **flip** is a short-hand for a **floating ip**.
