@@ -132,6 +132,24 @@ flipper help
 flipper --config /path/to/flipper.yaml monitor
 ```
 
+# Dashboard
+
+With the server enabled, Flipper serves a live dashboard at `http://localhost:9521/`. It shows every group's servers, their health checks and floating IPs as a list or a graph, with latency charts, the plans Flipper made and recent activity. It updates as the checks run.
+
+```yaml
+server:
+  enabled: true
+  # host: localhost # The default. Leave it empty to listen on all interfaces.
+  # port: 9521
+```
+
+<img src="./docs/dashboard-graph.png" alt="The dashboard's graph view: floating IPs, the servers they point at, their health checks and latency" width="49%"> <img src="./docs/dashboard-server.png" alt="The details of an unhealthy server in the dark theme: its checks, latency chart and recent results" width="49%">
+
+The dashboard has no login: anyone who can reach it sees your server names, IP addresses and check errors. Keep it on `localhost` or a private network, or put it behind a proxy that authenticates.
+
+> [!NOTE]
+> The dashboard code is LLM-generated: the `dashboard` package, its templates, styles and script in `view/`, and the hooks it uses in `monitor/hooks.go`.
+
 # Name
 **flip** is a short-hand for a **floating ip**.
 
