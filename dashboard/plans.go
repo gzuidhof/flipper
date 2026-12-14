@@ -92,7 +92,9 @@ func buildPlans(groups []state.Group) []PlanView {
 	// Diagrams are only drawn for the plans that are shown.
 	plans := slices.Concat(pending, done)[:min(planLimit, len(pending)+len(done))]
 	for i := range plans {
-		plans[i].Diagram = buildPlanDiagram(plans[i].Actions, *plans[i].group)
+		if len(plans[i].Actions) > 0 {
+			plans[i].Diagram = buildPlanDiagram(plans[i].Actions, *plans[i].group)
+		}
 		plans[i].group = nil // The groups may be sorted after.
 	}
 	return plans

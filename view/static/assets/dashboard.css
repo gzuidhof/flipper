@@ -975,6 +975,30 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 
 /* ---- What-if simulator, in a group's card ---- */
 
+/* The row at the bottom of a group: the graph's legend, and the button that opens the simulator. */
+.group-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; margin-top: 0.5em; }
+.group-foot .graph-legend { margin-top: 0; }
+.sim-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    margin-left: auto;
+    padding: 0.15em 0.2em;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.sim-open:hover, .sim-open[aria-expanded="true"] { color: var(--ink); }
+.sim-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.sim-open svg { width: 0.6em; height: 0.6em; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 150ms; }
+.sim-open[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sim-details { margin-bottom: 0.5em; }
+.sim-details[hidden] { display: none; }
 .simulator { margin-top: 0.9em; padding: 0.8em 0.9em; border: 1px dashed var(--faint-2); border-radius: 6px; background: var(--surface); }
 .simulator[hidden] { display: none; }
 .sim-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.7em; }
@@ -995,9 +1019,9 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
     display: inline-flex;
     align-items: center;
     gap: 0.4em;
-    padding: 0.25em 0.65em;
+    padding: 0.25em 0.6em;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 5px;
     background: var(--bg);
     color: var(--text);
     font: inherit;

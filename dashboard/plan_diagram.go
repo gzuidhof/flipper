@@ -54,11 +54,9 @@ type DiagramEdge struct {
 }
 
 // buildPlanDiagram draws the plan's actions in its group g. Floating IPs the plan doesn't move are drawn as they
-// point now: the dashboard doesn't keep the state of the group at the time of older plans.
+// point now: the dashboard doesn't keep the state of the group at the time of older plans. Without actions it draws
+// the group as it is.
 func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
-	if len(actions) == 0 {
-		return nil
-	}
 	d := &PlanDiagram{Width: diagramWidth}
 
 	serverIndex := map[string]int{}

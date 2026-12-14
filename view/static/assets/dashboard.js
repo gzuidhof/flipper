@@ -266,12 +266,25 @@
         try {
             const res = await fetch("/dashboard/simulate?" + query, { cache: "no-store", signal: AbortSignal.timeout(10000) });
             const html = res.ok ? await res.text() : '<p class="muted">Nothing to simulate yet: Flipper is still starting.</p>';
-            if (sims.get(groupID) === sim) morphInto(box, html);
+            if (sims.get(groupID) === sim) {
+                morphInto(box, html);
+                applySimDetails(box, sim);
+            }
         } catch {
             // Keep what is shown, the next live update tries again.
         } finally {
             sim.loading = false;
             if (sim.again) { sim.again = false; loadSim(groupID); }
+        }
+    };
+    // The list of moves is behind a toggle, remembered while the simulator is open.
+    const applySimDetails = (box, sim) => {
+        const details = box.querySelector(".sim-details");
+        if (details) details.hidden = !sim.details;
+        const toggle = box.querySelector("[data-toggle-sim-details]");
+        if (toggle) {
+            toggle.setAttribute("aria-expanded", String(Boolean(sim.details)));
+            toggle.textContent = sim.details ? "Hide details" : "Details";
         }
     };
     const closeSim = (groupID) => {
@@ -292,7 +305,13 @@
             const box = toggle.closest("section.group").querySelector(".simulator");
             const groupID = box.dataset.group;
             if (sims.has(groupID)) { closeSim(groupID); return; }
-            sims.set(groupID, { health: new Map() });
+            sims.set(groupID, { health: new Map(), details: false });
+            // A collapsed group opens, to show its simulator.
+            const group = toggle.closest("section.group");
+            if (collapsedGroups.delete(group.dataset.key)) {
+                storage.set("flipper.collapsedGroups", JSON.stringify([...collapsedGroups]));
+                applyGroupCollapse();
+            }
             box.hidden = false;
             box.innerHTML = '<p class="muted">Loading…</p>';
             applySimToggles();
@@ -301,6 +320,13 @@
         }
         const close = e.target.closest("[data-close-simulator]");
         if (close) { closeSim(close.closest(".simulator").dataset.group); return; }
+        const details = e.target.closest("[data-toggle-sim-details]");
+        if (details) {
+            const box = details.closest(".simulator");
+            const sim = sims.get(box.dataset.group);
+            if (sim) { sim.details = !sim.details; applySimDetails(box, sim); }
+            return;
+        }
         const server = e.target.closest("[data-sim-server]");
         if (server) {
             const groupID = server.closest(".simulator").dataset.group;

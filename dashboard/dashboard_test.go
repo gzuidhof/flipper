@@ -300,7 +300,14 @@ func TestBuildPlanDiagram(t *testing.T) {
 		FloatingIPs: []state.FloatingIP{{ID: "a", Name: "a", TargetID: "2"}, {ID: "b", Name: "b", TargetID: "2"},
 			{ID: "c", Name: "c", TargetID: "3"}},
 	}
-	assert.Nil(t, buildPlanDiagram(nil, g))
+	// Without moves, the group is drawn as it is.
+	still := buildPlanDiagram(nil, g)
+	require.NotNil(t, still)
+	assert.Len(t, still.Servers, 3)
+	assert.Len(t, still.Edges, 3)
+	for _, e := range still.Edges {
+		assert.Equal(t, edgeUnchanged, e.Kind)
+	}
 
 	d := buildPlanDiagram([]PlanActionView{
 		{Action: state.Action{FloatingIPID: "a", FloatingIPName: "a", FromServerID: "1", FromServerName: "s1",
@@ -763,7 +770,7 @@ func TestSimulate(t *testing.T) {
 	assert.Equal(t, "2", sim.Moves[0].ServerID)
 	assert.Equal(t, LevelError, sim.Moves[0].FromLevel)
 	assert.Equal(t, LevelOK, sim.Moves[0].ToLevel)
-	assert.Equal(t, "1 floating IP would move:", sim.Summary)
+	assert.Equal(t, "1 floating IP would move.", sim.Summary)
 	assert.Equal(t, SimulatedServer{ID: "1", Name: "server-1", Level: LevelError, Status: "unhealthy", Was: "healthy"},
 		sim.Servers[0])
 	require.NotNil(t, sim.Diagram)
@@ -800,7 +807,7 @@ func TestSimulateHandler(t *testing.T) {
 	d.recorder.StateUpdated("g", testState("1"))
 	status, body := get("/dashboard/simulate?group=g&down=1&up=2,nope")
 	assert.Equal(t, http.StatusOK, status)
-	assert.Contains(t, body, "1 floating IP would move:")
+	assert.Contains(t, body, "1 floating IP would move.")
 	assert.Contains(t, body, `data-sim-server="1" data-status="healthy" aria-pressed="true"`)
 
 	status, _ = get("/dashboard/simulate?group=nope")

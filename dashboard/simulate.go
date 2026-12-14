@@ -16,7 +16,7 @@ type Simulation struct {
 	Diagram *PlanDiagram
 	// Changed is true if any server's health is simulated.
 	Changed bool
-	// Summary says what would happen, e.g. "2 floating IPs would move:".
+	// Summary says what would happen, e.g. "2 floating IPs would move.".
 	Summary string
 }
 
@@ -84,9 +84,9 @@ func simulate(g state.Group, s plan.State, down, up map[string]bool) Simulation 
 	}
 	switch {
 	case len(view.Moves) > 0 && view.Changed:
-		view.Summary = plural(len(view.Moves), "floating IP") + " would move:"
+		view.Summary = plural(len(view.Moves), "floating IP") + " would move."
 	case len(view.Moves) > 0:
-		view.Summary = "Even as things are, Flipper wants to move " + plural(len(view.Moves), "floating IP") + ":"
+		view.Summary = "Even as things are, Flipper wants to move " + plural(len(view.Moves), "floating IP") + "."
 	case view.Changed:
 		view.Summary = "No floating IPs would move."
 	default:

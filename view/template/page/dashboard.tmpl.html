@@ -182,15 +182,15 @@
 {{/* "simulation" shows what Flipper would do if servers changed health (a Simulation), in a group's card. */}}
 {{ define "simulation" }}
 <div class="sim-head">
-    <strong>What if…</strong>
-    <span class="muted">Click servers to mark them as failed, or as healthy again. This runs Flipper's planner on a copy of the group: nothing is changed.</span>
-    <button type="button" class="sim-close" data-close-simulator aria-label="Close the simulation">✕</button>
+    <strong>Simulator</strong>
+    <span class="muted">Click a server to simulate it failing or recovering. Nothing changes: this runs Flipper's planner on a copy.</span>
+    <button type="button" class="sim-close" data-close-simulator aria-label="Close the simulator">✕</button>
 </div>
 <div class="sim-servers">
     {{ range .Servers }}<button type="button" class="sim-server lvl-{{ .Level }}" data-sim-server="{{ .ID }}" data-status="{{ or .Was .Status }}" aria-pressed="{{ if .Was }}true{{ else }}false{{ end }}"><span class="dot"></span>{{ .Name }}{{ if .Was }} <span class="sim-was">{{ .Was }} → {{ .Status }}</span>{{ end }}</button>{{ end }}
 </div>
-<p class="sim-result{{ if not .Moves }} muted{{ end }}">{{ .Summary }}</p>
-{{ with .Moves }}{{ template "plan_moves" . }}{{ end }}
+<p class="sim-result{{ if not .Moves }} muted{{ end }}">{{ .Summary }}{{ if .Moves }} <button type="button" class="link-button" data-toggle-sim-details aria-expanded="false">Details</button>{{ end }}</p>
+{{ with .Moves }}<div class="sim-details" hidden>{{ template "plan_moves" . }}</div>{{ end }}
 {{ with .Diagram }}<div class="plan-diagram">{{ template "plan_diagram" . }}</div>{{ end }}
 {{ end }}
 
@@ -246,10 +246,7 @@
         {{ with .Availability }}
         · {{ template "availability" . }} of checks passed {{ .Period }}
         {{ end }}
-        {{ if .Servers }}· <button type="button" class="link-button" data-toggle-simulator>What if a server fails?</button>{{ end }}
     </p>
-    {{/* Filled by the script, and left alone by live updates (data-preserve). */}}
-    <div class="simulator" data-key="sim-{{ .ID }}" data-group="{{ .ID }}" data-preserve hidden></div>
 
     {{ if .PollError }}
     <div class="callout lvl-warn">
@@ -313,6 +310,23 @@
     </div>
     {{ end }}
     </div>
+
+    <div class="group-foot">
+        {{ if or .Graph.FloatingIPs .Graph.Servers }}
+        <p class="graph-legend muted view-graph">
+            <span class="legend-line"></span> points at
+            <span class="legend-line legend-pending"></span> about to move
+            <span class="legend-line legend-default"></span> default target when all servers are healthy
+        </p>
+        {{ end }}
+        {{ if .Servers }}
+        <button type="button" class="sim-open" data-toggle-simulator aria-expanded="false" title="What if a server fails? Try it without changing anything.">
+            Simulator <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg>
+        </button>
+        {{ end }}
+    </div>
+    {{/* The simulator is filled by the script, and left alone by live updates (data-preserve). */}}
+    <div class="simulator" data-key="sim-{{ .ID }}" data-group="{{ .ID }}" data-preserve hidden></div>
     {{ end }}
 </section>
 {{ end }}
@@ -469,11 +483,6 @@
     {{ end }}
 </svg>
 </div>
-<p class="graph-legend muted">
-    <span class="legend-line"></span> points at
-    <span class="legend-line legend-pending"></span> about to move
-    <span class="legend-line legend-default"></span> default target when all servers are healthy
-</p>
 {{ else }}
 <p class="muted">Nothing to draw yet.</p>
 {{ end }}
