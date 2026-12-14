@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -107,6 +108,8 @@ type ChartTick struct {
 
 // ChartSeries is the latency of one check.
 type ChartSeries struct {
+	// Key is the check's key, which identifies its points in the page: see PointData.
+	Key     string
 	Color   string
 	TipName string
 	Label   string
@@ -115,6 +118,43 @@ type ChartSeries struct {
 	Line   string
 	Area   string
 	Points []ChartPoint
+	// size is the period of time of a point.
+	size time.Duration
+}
+
+// PointData returns the points of the series, for the script to draw them and their tooltips: they are sent as JSON
+// instead of as elements, which take several times the bytes, see ChartPointsData.
+func (s ChartSeries) PointData() ChartPointsData {
+	return ChartPointsData{Size: s.size, Points: s.Points}
+}
+
+// ChartPointsData is the points of a chart series as JSON.
+type ChartPointsData struct {
+	Size   time.Duration
+	Points []ChartPoint
+}
+
+// MarshalJSON encodes the points with short keys, each point as a compact array: [unix seconds of the start of its
+// bucket, number of results, failures, average latency, maximum latency, x, y on the line or null if none passed].
+// f is the y of the failure diamonds, at the top of the chart.
+func (d ChartPointsData) MarshalJSON() ([]byte, error) {
+	round := func(f float64) float64 { return math.Round(f*10) / 10 }
+	points := make([][]any, 0, len(d.Points))
+	failY := 0.0
+	for _, p := range d.Points {
+		var y any
+		if p.Passed() > 0 {
+			y = round(p.LineY)
+		}
+		failY = round(p.FailY)
+		points = append(points, []any{p.Start.Unix(), p.Count, p.Failures, p.AvgLabel, p.MaxLatency, round(p.CX), y})
+	}
+	//nolint:wrapcheck // Encoding plain values.
+	return json.Marshal(struct {
+		Size   int64   `json:"s"`
+		FailY  float64 `json:"f"`
+		Points [][]any `json:"p"`
+	}{int64(d.Size / time.Second), failY, points})
 }
 
 // ChartPoint is a bucket of results in a chart: a point on the line if any passed, a diamond at the top if any
@@ -183,7 +223,7 @@ func buildChart(checks []CheckView, area chartArea, w chartWindow) *Chart {
 	}
 
 	for _, c := range checks {
-		series := ChartSeries{Color: c.Color, TipName: c.TipName, Label: checkLabel(c.Check)}
+		series := ChartSeries{Key: c.Key, Color: c.Color, TipName: c.TipName, Label: checkLabel(c.Check), size: w.Size}
 		var points []point
 		for _, b := range c.Buckets {
 			// A bucket is drawn in its middle, or at now for the bucket that is still filling.

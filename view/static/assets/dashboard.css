@@ -227,8 +227,10 @@
 .callout ul { margin: 0.35em 0 0 1.2em; }
 
 /* The view switcher shows one of the two views of every group. */
-.dash[data-mode="list"] .view-graph,
-.dash[data-mode="graph"] .view-list { display: none; }
+.dash:not([data-mode="graph"]) .view-graph,
+.dash:not([data-mode="compact"]) .view-compact,
+.dash:not([data-mode="list"]) .view-list,
+.dash[data-mode="list"] .view-graphs { display: none; }
 
 /* ---- List view ---- */
 
@@ -321,7 +323,7 @@
 
 /* ---- Graph view ---- */
 
-.view-graph { margin-top: 1em; }
+.view-graph, .view-compact { margin-top: 1em; }
 .graph-scroll { overflow-x: auto; }
 .graph { display: block; width: 100%; min-width: 620px; height: auto; font-family: inherit; }
 
@@ -349,6 +351,12 @@
 
 /* Check rows in server nodes: label, streak, chart color and history bubbles. */
 .g-check-label { fill: var(--text-2); font-size: 11px; }
+/* The compact graph: smaller text, and the IP version of each run of a check. */
+.graph-compact .g-title { font-size: 12px; }
+.graph-compact .g-status { font-size: 10.5px; }
+.graph-compact .g-check-label { font-size: 10.5px; }
+.g-run-label { fill: var(--muted); font-size: 9.5px; }
+.g-check.lvl-error .g-run-label { fill: var(--error); }
 .g-check.lvl-error .g-check-label { fill: var(--error); }
 .g-streak { fill: var(--lvl); font-family: var(--mono); font-size: 10.5px; font-weight: 600; }
 .g-swatch { stroke-width: 2.5; stroke-linecap: round; }
@@ -726,6 +734,9 @@ body.panel-open { overflow: hidden; }
 /* Pings and copy confirmations are positioned in page coordinates. */
 #pings { position: absolute; top: 0; left: 0; z-index: 30; width: 0; height: 0; pointer-events: none; }
 .ping { position: absolute; width: 0; height: 0; --c: var(--ok); }
+/* The compact graph's rows are too close together for the labels: only the ring shows there. */
+.dash[data-mode="compact"] .ping span { display: none; }
+.dash[data-mode="compact"] .ping::before { left: -5px; top: -5px; width: 10px; height: 10px; border-width: 1.5px; }
 .ping-bad { --c: var(--error); }
 .ping::before {
     content: "";
@@ -919,14 +930,14 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 /* The large chart draws in from the left when the panel opens or its range changes, and dims while a range loads. */
 .large-chart { transition: opacity 200ms ease; }
 #panel-body[data-loading] .large-chart { opacity: 0.45; }
-#panel-body[data-draw] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+#panel-body[data-draw-in] .large-chart g[data-tip-name] { animation: chart-draw 700ms cubic-bezier(0.3, 0.7, 0.4, 1); }
 @keyframes chart-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 
 @media (prefers-reduced-motion: reduce) {
     .g-edge, .g-node, .large-chart { transition: none; }
     .server.glow, .g-server.glow .g-box, .stats strong.bump { animation: none; }
     .event.fresh { animation: event-tint 3s ease-out; }
-    #panel-body[data-draw] .large-chart g[data-tip-name] { animation: none; }
+    #panel-body[data-draw-in] .large-chart g[data-tip-name] { animation: none; }
 }
 
 /* ---- Lost connection: the data shown may be out of date ---- */

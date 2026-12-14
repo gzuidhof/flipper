@@ -14,6 +14,7 @@
 <div class="mode" role="group" aria-label="View">
     <button type="button" data-set-mode="list" aria-pressed="false">List</button>
     <button type="button" data-set-mode="graph" aria-pressed="true">Graph</button>
+    <button type="button" data-set-mode="compact" aria-pressed="false" title="The graph at a smaller scale, to fit more servers">Compact</button>
 </div>
 {{ end }}
 
@@ -35,7 +36,7 @@
         (() => {
             let mode = null;
             try { mode = localStorage.getItem("flipper.view"); } catch {}
-            if (mode !== "list" && mode !== "graph") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
+            if (mode !== "list" && mode !== "graph" && mode !== "compact") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
             document.currentScript.parentElement.dataset.mode = mode;
         })();
     </script>
@@ -59,8 +60,9 @@
 {{ end }}
 
 
-{{/* "btip" renders the attributes of a bucket of check results (a ChartPoint) that its tooltip shows. */}}
-{{ define "btip" }}data-tip data-kind="bucket" data-at="{{ template "iso" .Start }}" data-to="{{ template "iso" .End }}" data-count="{{ .Count }}" data-failures="{{ .Failures }}" data-avg="{{ .AvgLabel }}" data-max="{{ .MaxLatency }}"{{ end }}
+{{/* "points" is the points of a chart series (a ChartSeries) as JSON, for the script to draw them and their
+     tooltips. Kind tells the charts of a check apart: "graph", "mini" or "large". */}}
+{{ define "points" }}<script type="application/json" data-points-for="{{ .Kind }}:{{ .Series.Key }}">{{ .Series.PointData }}</script>{{ end }}
 
 {{/* "availability" is the share of checks that passed, colored when it is low. */}}
 {{ define "availability" }}<strong class="availability lvl-{{ .Level }}" title="{{ .Passed }} of {{ .Count }} checks passed">{{ .Percent }}</strong>{{ end }}
@@ -290,7 +292,11 @@
     {{ if not .HasResources }}
     <p class="muted">Waiting for the first poll of the provider…</p>
     {{ else }}
-    <div class="view-graph">{{ template "graph" .Graph }}</div>
+    {{/* A live update has only the view the page shows: the others are left as they are (data-omitted), and
+         updated when the page switches to them. */}}
+    {{ if .Shows "graph" }}<div class="view-graph">{{ template "graph" .Graph }}<div hidden>{{ range .Graph.Servers }}{{ with .Chart }}{{ range .Series }}{{ template "points" (dict "Kind" "graph" "Series" .) }}{{ end }}{{ end }}{{ end }}</div></div>{{ else }}<div class="view-graph" data-omitted></div>{{ end }}
+    {{ if .Shows "compact" }}<div class="view-compact">{{ template "graph" .CompactGraph }}</div>{{ else }}<div class="view-compact" data-omitted></div>{{ end }}
+    {{ if .Shows "list" }}
     <div class="view-list">
     <div class="servers">
         {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
@@ -302,8 +308,6 @@
         <div class="chips">{{ range .Unassigned }}{{ template "fip" . }}{{ end }}</div>
     </div>
     {{ end }}
-    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in both views. */}}
-    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
     {{ if .Outside }}
     <div class="loose">
         <h3>Floating IPs pointed at servers outside this group</h3>
@@ -312,10 +316,13 @@
     </div>
     {{ end }}
     </div>
+    {{ else }}<div class="view-list" data-omitted></div>{{ end }}
+    {{/* The recent results of the checks, for the tooltips of the bars and bubbles in every view. */}}
+    <div hidden>{{ range .Servers }}{{ range .Checks }}{{ template "results" . }}{{ end }}{{ end }}</div>
 
     <div class="group-foot">
         {{ if or .Graph.FloatingIPs .Graph.Servers }}
-        <p class="graph-legend muted view-graph">
+        <p class="graph-legend muted view-graphs">
             <span class="legend-line"></span> points at
             <span class="legend-line legend-pending"></span> about to move
             <span class="legend-line legend-default"></span> default target when all servers are healthy
@@ -370,7 +377,7 @@
             <td class="check-latency mono">{{ if .LastError }}{{ if .StatusCode }}{{ .StatusCode }}{{ else }}error{{ end }}{{ else }}{{ .Latency }}{{ end }}</td>
             <td class="check-streak mono lvl-{{ .Streak.Level }}" title="{{ .Streak.Title }}">{{ .Streak.Text }}</td>
             <td class="check-hist">
-                <span class="hist" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">{{ range $i, $s := .Samples }}<i class="{{ if $s.OK }}ok{{ else }}bad{{ end }}" data-key="r-{{ $s.At.UnixNano }}" data-tip data-i="{{ $i }}"></i>{{ end }}</span>
+                <span class="hist" data-key="hist-{{ .Key }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}" data-draw="bars"></span>
             </td>
         </tr>
         {{ if .LastError }}
@@ -401,9 +408,10 @@
                 {{ end }}
             </svg>
             {{/* Failures are diamonds, placed by percentage so the stretching doesn't distort them. */}}
-            {{ range .Series }}{{ range .Points }}{{ if .Failures }}<svg class="mini-fail" data-key="f-{{ .Start.Unix }}" x="{{ printf "%.2f" (divf .CX 3) }}%" y="5" width="1" height="1" overflow="visible"><path d="M0 -3.5L3.5 0 0 3.5-3.5 0Z"></path></svg>{{ end }}{{ end }}{{ end }}
+            {{ range .Series }}<g data-points="mini:{{ .Key }}"><g data-draw="mini" data-width="300"></g></g>{{ end }}
         </svg>
     </button>
+    <div hidden>{{ range .Series }}{{ template "points" (dict "Kind" "mini" "Series" .) }}{{ end }}</div>
     </div>
     {{ end }}
 </article>
@@ -413,7 +421,7 @@
 {{ define "graph" }}
 {{ if or .FloatingIPs .Servers }}
 <div class="graph-scroll">
-<svg class="graph" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
+<svg class="graph{{ if .Compact }} graph-compact{{ end }}" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="Floating IPs and the servers they point at">
     <g>{{ range .Edges }}<path class="g-edge lvl-{{ .Level }}{{ if .Pending }} g-pending{{ end }}{{ if .Default }} g-default{{ end }}" d="{{ .Path }}" data-ends="{{ .Ends }}"></path>{{ end }}</g>
 
     {{ range .FloatingIPs }}
@@ -421,10 +429,15 @@
         <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
+        {{ if $.Compact }}
+        <text class="g-title" x="12" y="16">{{ .Label }}</text>
+        <text class="g-sub" x="{{ sub .W 10 }}" y="16" text-anchor="end">{{ .Address.Text }}</text>
+        {{ else }}
         <text class="g-title" x="14" y="19">{{ .Label }}</text>
         {{ template "gcopy" (dict "Text" .Name "MaxX" (sub .W 22) "Y" 9) }}
         <text class="g-sub" x="14" y="36">{{ .Sub.Text }}</text>
         {{ template "gcopy" (dict "Text" .IP "MaxX" (sub .W 22) "Y" 26) }}
+        {{ end }}
         <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
     </g>
     {{ end }}
@@ -432,8 +445,12 @@
     {{ with .Outside }}
     <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})" data-node="outside">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        {{ if $.Compact }}
+        <text class="g-title" x="12" y="16">Outside this group<title>Flipper leaves these floating IPs alone</title></text>
+        {{ else }}
         <text class="g-title" x="14" y="19">Outside this group</text>
         <text class="g-sub" x="14" y="36">Flipper leaves these floating IPs alone</text>
+        {{ end }}
     </g>
     {{ end }}
 
@@ -443,6 +460,31 @@
         aria-label="Show details of {{ .Server.Name }}">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
+        {{ if $.Compact }}
+        <title>{{ .Title }}</title>
+        <circle class="g-dot" cx="14" cy="15" r="4"></circle>
+        {{ if .Server.URL }}
+        <a href="{{ .Server.URL }}"><text class="g-title" x="24" y="19">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
+        {{ else }}
+        <text class="g-title" x="24" y="19">{{ .Label }}</text>
+        {{ end }}
+        <text class="g-status" x="{{ sub .W 10 }}" y="19" text-anchor="end">{{ .Server.Status }}</text>
+        {{ range .Rows }}
+        <g class="g-row">
+            <text class="g-check-label" x="14" y="{{ add .Y 3 }}">{{ if ne .Label .Title }}<title>{{ .Title }}</title>{{ end }}{{ .Label }}</text>
+            {{ range .Checks }}
+            <g class="g-check lvl-{{ .Level }}" data-tip-name="{{ .TipName }}" data-results="{{ .Key }}">
+                <g>
+                    <title>{{ .Title }}</title>
+                    <circle class="g-dot" cx="{{ .CX }}" cy="{{ .CY }}" r="3" data-check="{{ .Key }}"></circle>
+                    {{ if .Label }}<text class="g-run-label" x="{{ add .CX 6 }}" y="{{ add .CY 3 }}">{{ .Label }}</text>{{ end }}
+                </g>
+                <g class="g-strip" data-key="strip-{{ .Key }}" transform="translate({{ .Strip.X }} {{ .CY }})" data-draw="bubbles" data-step="{{ .Strip.Step }}" data-max="{{ .Strip.Max }}" data-r="{{ .Strip.R }}"></g>
+            </g>
+            {{ end }}
+        </g>
+        {{ end }}
+        {{ else }}
         <circle class="g-dot" cx="18" cy="23" r="5"></circle>
         {{ if .Server.URL }}
         <a href="{{ .Server.URL }}"><text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
@@ -461,8 +503,7 @@
             </g>
             {{ if .Streak.Text }}<text class="g-streak lvl-{{ .Streak.Level }}" x="{{ .StreakX }}" y="{{ add .CY 4 }}"><title>{{ .Streak.Title }}</title>{{ .Streak.Text }}</text>{{ end }}
             <line class="g-swatch" x1="{{ .SwatchX }}" y1="{{ .CY }}" x2="{{ add .SwatchX 12 }}" y2="{{ .CY }}" stroke="{{ .Color }}"><title>Color of {{ .Label }} in the latency chart</title></line>
-            {{ $cy := .CY }}
-            {{ range .History }}<circle class="g-bubble{{ if not .OK }} g-bubble-bad{{ end }}" cx="{{ .CX }}" cy="{{ $cy }}" r="{{ .R }}" data-key="r-{{ .At.UnixNano }}" data-tip data-i="{{ .Index }}"></circle>{{ end }}
+            <g class="g-strip" data-key="strip-{{ .Key }}" transform="translate({{ .Strip.X }} {{ .CY }})" data-draw="bubbles" data-step="{{ .Strip.Step }}" data-max="{{ .Strip.Max }}" data-r="{{ .Strip.R }}"></g>
         </g>
         {{ end }}
         {{ with .Chart }}
@@ -472,14 +513,14 @@
             <line class="g-chart-grid" x1="{{ .X }}" y1="{{ .Y }}" x2="{{ add .X .W }}" y2="{{ .Y }}"></line>
             <line class="g-chart-axis" x1="{{ .X }}" y1="{{ add .Y .H }}" x2="{{ add .X .W }}" y2="{{ add .Y .H }}"></line>
             {{ range .Series }}
-            <g data-tip-name="{{ .TipName }}">
+            <g data-tip-name="{{ .TipName }}" data-points="graph:{{ .Key }}">
                 {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
                 {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
-                {{ $color := .Color }}
-                {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="1.8" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -3.2L3.2 0 0 3.2-3.2 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+                <g data-draw="points" data-r="1.8" data-d="3.2" data-color="{{ .Color }}"></g>
             </g>
             {{ end }}
         </g>
+        {{ end }}
         {{ end }}
     </g>
     {{ end }}
@@ -547,14 +588,14 @@
         <text class="axis-label" x="{{ printf "%.1f" .Pos }}" y="{{ add $c.Y $c.H 18 }}" text-anchor="middle" data-at="{{ template "iso" .At }}" data-ago-label="{{ .Label }}">{{ .Label }}</text>
         {{ end }}
         {{ range .Series }}
-        <g data-tip-name="{{ .TipName }}">
+        <g data-tip-name="{{ .TipName }}" data-points="large:{{ .Key }}">
             {{ if .Area }}<path class="g-chart-area" d="{{ .Area }}" fill="{{ .Color }}"></path>{{ end }}
-                {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
-            {{ $color := .Color }}
-            {{ range .Points }}{{ if .Passed }}<circle class="g-chart-pt" data-key="p-{{ .Start.Unix }}" cx="{{ printf "%.1f" .CX }}" cy="{{ printf "%.1f" .LineY }}" r="3" fill="{{ $color }}" {{ template "btip" . }}></circle>{{ end }}{{ if .Failures }}<path class="g-chart-fail" data-key="f-{{ .Start.Unix }}" transform="translate({{ printf "%.1f" .CX }} {{ printf "%.1f" .FailY }})" d="M0 -4.5L4.5 0 0 4.5-4.5 0Z" {{ template "btip" . }}></path>{{ end }}{{ end }}
+            {{ if .Line }}<path class="g-chart-line" d="{{ .Line }}" stroke="{{ .Color }}"></path>{{ end }}
+            <g data-draw="points" data-r="3" data-d="4.5" data-color="{{ .Color }}"></g>
         </g>
         {{ end }}
     </svg>
+    <div hidden>{{ range .Series }}{{ template "points" (dict "Kind" "large" "Series" .) }}{{ end }}</div>
     <p class="legend">
         {{ range .Series }}<span>{{ template "swatch" .Color }} {{ .Label }}</span>{{ end }}
         <span class="muted">Average latency {{ $.RangePer }}, failures as red diamonds along the top.</span>

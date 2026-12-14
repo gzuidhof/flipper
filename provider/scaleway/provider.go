@@ -331,7 +331,7 @@ func (p *Provider) server(ctx context.Context, srv *instance.Server, floatingIPI
 		ResourceIndex: resourceIndexFromTags(srv.Tags),
 		PublicIPv4:    ipv4,
 		PublicIPv6:    ipv6,
-		URL:           fmt.Sprintf("https://console.scaleway.com/instance/servers/%s/%s/overview", srv.Zone, srv.ID),
+		URL:           fmt.Sprintf("https://console.scaleway.com/instance/%s/servers/%s/overview", srv.Zone, srv.ID),
 	}
 }
 

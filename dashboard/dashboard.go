@@ -63,12 +63,14 @@ func (d *Dashboard) Hooks() monitor.Hooks {
 // RegisterRoutes registers the dashboard page, a JSON state endpoint and the live update stream.
 func (d *Dashboard) RegisterRoutes(mux *http.ServeMux, engine *template.Engine) {
 	page := template.Page[PageData](engine, "dashboard")
-	d.hub.setRender(func() ([]byte, error) {
-		data, err := safeRender(func() ([]byte, error) { return d.renderUpdate(context.Background(), page) })
+	d.hub.setRender(func(views []string) (map[string][]byte, error) {
+		frames, err := safeRender(func() (map[string][]byte, error) {
+			return d.renderUpdates(context.Background(), page, views)
+		})
 		if err != nil {
 			d.logger.Error("Dashboard failed to render.", slog.String("error", err.Error()))
 		}
-		return data, err
+		return frames, err
 	})
 	mux.HandleFunc("GET /{$}", d.handlePage(page))
 	mux.HandleFunc("GET /v1/state", d.handleState)
@@ -208,17 +210,23 @@ func (d *Dashboard) pageData(ctx context.Context) (PageData, error) {
 	return buildPage(groups, events, d.history(ctx), time.Now()), nil
 }
 
-// renderUpdate renders the dashboard as an "update" event.
-func (d *Dashboard) renderUpdate(ctx context.Context, page template.PageTemplate[PageData]) ([]byte, error) {
+// renderUpdates renders the dashboard as an "update" event for each of the views, from the same state.
+func (d *Dashboard) renderUpdates(ctx context.Context, page template.PageTemplate[PageData], views []string) (
+	map[string][]byte, error,
+) {
 	data, err := d.pageData(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	if err := page.ExecuteBlock(&buf, "dashboard", data); err != nil {
-		return nil, fmt.Errorf("failed to render dashboard: %w", err)
+	frames := make(map[string][]byte, len(views))
+	for _, view := range views {
+		var buf bytes.Buffer
+		if err := page.ExecuteBlock(&buf, "dashboard", data.ForView(view)); err != nil {
+			return nil, fmt.Errorf("failed to render dashboard: %w", err)
+		}
+		frames[view] = encodeEvent("update", buf.String())
 	}
-	return encodeEvent("update", buf.String()), nil
+	return frames, nil
 }
 
 // encodeEvent encodes a server-sent event. A carriage return also ends a line in an event stream, so they are made
@@ -244,7 +252,9 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	sub, unsubscribe := d.hub.subscribe()
+	// Updates leave out the views the page doesn't show, it asks for the view it switches to.
+	view := viewOf(r.URL.Query().Get("view"))
+	sub, unsubscribe := d.hub.subscribe(view)
 	defer unsubscribe()
 
 	// Every write gets its own deadline, instead of the server's write timeout which would end the stream: a page
@@ -261,11 +271,14 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 
 	// The first update is the hub's latest frame if that is up to date, else this stream renders its own.
 	// Subscribing first means no change after this render is missed.
-	f, ok := d.hub.current()
+	f, ok := d.hub.current(view)
 	if !ok {
 		f.at = time.Now()
-		var err error
-		if f.data, err = safeRender(func() ([]byte, error) { return d.renderUpdate(ctx, page) }); err != nil {
+		frames, err := safeRender(func() (map[string][]byte, error) {
+			return d.renderUpdates(ctx, page, []string{view})
+		})
+		f.data = frames[view]
+		if err != nil {
 			d.logger.ErrorContext(ctx, "Dashboard failed to render.", slog.String("error", err.Error()))
 			return
 		}
@@ -291,7 +304,7 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 			err = write(encodeEvent("check", string(data)))
 		case <-sub.frames:
 			// Skip a frame older than what was sent, from a render that started before this stream's own.
-			if f := d.hub.latest(); f.at.After(sent) {
+			if f := d.hub.latest(view); f.at.After(sent) {
 				err = write(f.data)
 				sent = f.at
 			}

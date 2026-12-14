@@ -123,21 +123,58 @@ func TestHandlers(t *testing.T) {
 		readEvent())
 }
 
-func TestHistoryBubbles(t *testing.T) {
+// TestStreamView checks that the live updates of a view leave out the other views, for the page to keep.
+func TestStreamView(t *testing.T) {
 	t.Parallel()
-	var history []SampleView
-	for i := range 25 {
-		history = append(history, SampleView{Sample: state.Sample{OK: i != 24, Error: "boom"}})
+	d := New(state.NewMemoryStore(0), slog.Default())
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "g", DisplayName: "My Group", Provider: "mock"})
+	d.recorder.StateUpdated("g", testState("2"))
+	mux := http.NewServeMux()
+	d.RegisterRoutes(mux, template.NewEmbedded())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	firstUpdate := func(query string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/state/stream"+query, nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var data strings.Builder
+		reader := bufio.NewReader(resp.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			require.NoError(t, err)
+			if line == "\n" && data.Len() > 0 {
+				return data.String()
+			}
+			if after, ok := strings.CutPrefix(line, "data: "); ok {
+				data.WriteString(after)
+			}
+		}
 	}
 
-	bubbles := historyBubblesFor(history)
-	require.Len(t, bubbles, historyBubbles)
-	last := bubbles[len(bubbles)-1]
-	assert.Equal(t, serverWidth-14, last.CX)
-	assert.False(t, last.OK)
-	assert.Equal(t, "boom", last.Error)
-	assert.Equal(t, last.CX-historyBubbleStep, bubbles[len(bubbles)-2].CX)
-	assert.Empty(t, historyBubblesFor(nil))
+	all := firstUpdate("")
+	assert.Contains(t, all, `<div class="view-graph">`)
+	assert.Contains(t, all, `<div class="view-compact">`)
+	assert.Contains(t, all, `<div class="view-list">`)
+	assert.Equal(t, 2, strings.Count(all, `<svg class="graph`))
+	assert.NotContains(t, all, `data-omitted`)
+
+	compact := firstUpdate("?view=compact")
+	assert.Contains(t, compact, `<div class="view-graph" data-omitted></div>`)
+	assert.Contains(t, compact, `<div class="view-compact">`)
+	assert.Equal(t, 1, strings.Count(compact, `<svg class="graph graph-compact"`))
+	assert.Contains(t, compact, `<div class="view-list" data-omitted></div>`)
+	assert.Less(t, len(compact), len(all))
+
+	list := firstUpdate("?view=list")
+	assert.Contains(t, list, `<div class="view-graph" data-omitted></div>`)
+	assert.Contains(t, list, `<div class="view-list">`)
+	assert.Equal(t, all, firstUpdate("?view=nonsense"))
 }
 
 func TestBuildChart(t *testing.T) {
@@ -364,14 +401,31 @@ func TestRenderCharts(t *testing.T) {
 	var page bytes.Buffer
 	require.NoError(t, template.Page[PageData](engine, "dashboard").ExecuteTemplate(&page,
 		buildPage([]state.Group{g}, nil, hist, now)))
-	assert.Contains(t, page.String(), `class="g-chart-pt"`)   // Graph node chart.
-	assert.Contains(t, page.String(), `class="g-chart-fail"`) // Its failure diamond.
-	assert.Contains(t, page.String(), `class="mini-fail"`)    // List mini chart.
-	assert.Contains(t, page.String(), `data-kind="bucket" data-at=`)
-	assert.Contains(t, page.String(), `data-count="4" data-failures="1" data-avg="2.0 ms" data-max="3.0 ms"`)
-	// The bars and bubbles only carry an index into the check's results, which are in the page once as JSON.
-	assert.Contains(t, page.String(), `data-results="g/1/health__ipv4"`)
-	assert.Contains(t, page.String(), `data-tip data-i="0"`)
+	// The points of the charts are drawn by the script from JSON in the page, which also has their tooltips: in the
+	// graph node chart, and the failures in the list's mini chart.
+	assert.Contains(t, page.String(), `<g data-tip-name="Health v4 · server-1" data-points="graph:g/1/health__ipv4">`)
+	assert.Contains(t, page.String(), `<g data-draw="points" data-r="1.8" data-d="3.2" data-color="#2563eb"></g>`)
+	assert.Contains(t, page.String(), `<g data-points="mini:g/1/health__ipv4"><g data-draw="mini" data-width="300"></g></g>`)
+	assert.NotContains(t, page.String(), `class="g-chart-pt"`)
+	for _, kind := range []string{"graph", "mini"} {
+		_, after, found := strings.Cut(page.String(), `<script type="application/json" data-points-for="`+kind+`:g/1/health__ipv4">`)
+		require.True(t, found, kind)
+		text, _, _ := strings.Cut(after, "</script>")
+		var points struct {
+			S int     `json:"s"`
+			F float64 `json:"f"`
+			P [][]any `json:"p"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(text), &points), text)
+		assert.Equal(t, int(smallChartSize/time.Second), points.S)
+		require.Len(t, points.P, 2, kind)
+		// Start, results, failures, average and max latency, x, and y on the line.
+		assert.Equal(t, []any{float64(4), float64(1), "2.0 ms", "3.0 ms"}, points.P[0][1:5], kind)
+		assert.NotNil(t, points.P[0][6], kind)
+	}
+	// The bars and bubbles are drawn by the script from the check's results, which are in the page once as JSON.
+	assert.Contains(t, page.String(), `<span class="hist" data-key="hist-g/1/health__ipv4" data-tip-name="Health v4 · server-1" data-results="g/1/health__ipv4" data-draw="bars"></span>`)
+	assert.Contains(t, page.String(), `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(366 56)" data-draw="bubbles" data-step="7" data-max="20" data-r="2.5"></g>`)
 	_, after, found := strings.Cut(page.String(), `<script type="application/json" data-results-for="g/1/health__ipv4">`)
 	require.True(t, found)
 	text, _, _ := strings.Cut(after, "</script>")
@@ -390,6 +444,8 @@ func TestRenderCharts(t *testing.T) {
 	var panel bytes.Buffer
 	require.NoError(t, template.Page[ServerDetail](engine, "dashboard").ExecuteBlock(&panel, "server_detail", detail))
 	assert.Contains(t, panel.String(), `class="large-chart"`)
+	assert.Contains(t, panel.String(), `<g data-tip-name="Health v4 · server-1" data-points="large:g/1/health__ipv4">`)
+	assert.Contains(t, panel.String(), `<script type="application/json" data-points-for="large:g/1/health__ipv4">`)
 	assert.Contains(t, panel.String(), `data-chart-range="24h" aria-selected="true"`)
 	assert.Contains(t, panel.String(), `data-chart-range="7d"`)
 	// The check as a card: its state, tiles with the latest numbers, and its certificate.
@@ -816,4 +872,77 @@ func TestSimulateHandler(t *testing.T) {
 
 	status, _ = get("/dashboard/simulate?group=nope")
 	assert.Equal(t, http.StatusNotFound, status)
+}
+
+func TestCompactGraph(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	g := state.Group{ID: "g", DisplayName: "Group", HasResources: true}
+	for i := range 8 {
+		id := strconv.Itoa(i + 1)
+		server := state.Server{ID: id, Name: "server-" + id, Status: "healthy", Location: "fsn1",
+			IPv4: "10.0.0." + id, IPv6: "2001:db8::" + id}
+		for _, c := range []string{"health", "ready", "origin"} {
+			server.Checks = append(server.Checks, state.Check{ID: c + "__ipv4", ConfigID: c, DisplayName: c,
+				IPVersion: "ipv4", State: "healthy", LastRun: now, LastDuration: time.Millisecond,
+				History: []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy"}}})
+		}
+		g.Servers = append(g.Servers, server)
+		for _, v := range []string{"v4", "v6"} {
+			g.FloatingIPs = append(g.FloatingIPs, state.FloatingIP{ID: v + id, Name: "fip-" + v + "-" + id,
+				IP: "192.0.2." + id, TargetID: id})
+		}
+	}
+	page := buildPage([]state.Group{g}, nil, nil, now)
+	full, compact := page.Groups[0].Graph, page.Groups[0].CompactGraph
+
+	assert.True(t, compact.Compact)
+	assert.Len(t, compact.Servers, 8)
+	assert.Len(t, compact.FloatingIPs, 16)
+	assert.Len(t, compact.Edges, len(full.Edges))
+	assert.Less(t, compact.Height*5, full.Height*3, "compact %d, full %d", compact.Height, full.Height)
+	for _, s := range compact.Servers {
+		assert.Equal(t, compactServerHead+3*compactRowHeight+compactServerPad, s.H)
+		assert.Equal(t, "server-"+s.Server.ID+" · fsn1 · 10.0.0."+s.Server.ID+" · 2001:db8::"+s.Server.ID, s.Title)
+		require.Len(t, s.Rows, 3)
+		run := s.Rows[0].Checks[0]
+		assert.Equal(t, "v4", run.Label)
+		// A single run gets the whole row.
+		assert.Equal(t, compactRunsEnd-8, run.Strip.X)
+	}
+
+	// The IPv4 and IPv6 runs of a check share a row, side by side.
+	dual := compactServerNode(ServerView{Server: state.Server{Name: "s"}, Checks: []CheckView{
+		{Check: state.Check{ID: "health__ipv4", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv4"}},
+		{Check: state.Check{ID: "ready__ipv4", ConfigID: "ready", DisplayName: "Ready", IPVersion: "ipv4"}},
+		{Check: state.Check{ID: "health__ipv6", ConfigID: "health", DisplayName: "Health", IPVersion: "ipv6"}},
+	}})
+	require.Len(t, dual.Rows, 2)
+	assert.Equal(t, "Health", dual.Rows[0].Label)
+	require.Len(t, dual.Rows[0].Checks, 2)
+	v4, v6 := dual.Rows[0].Checks[0], dual.Rows[0].Checks[1]
+	assert.Equal(t, []string{"v4", "v6"}, []string{v4.Label, v6.Label})
+	assert.Equal(t, v4.CY, v6.CY)
+	assert.Less(t, v4.Strip.X, v6.CX)
+	assert.LessOrEqual(t, v6.Strip.X, compactRunsEnd)
+	// The oldest bubble of a run is right of its IP version.
+	assert.Greater(t, v6.Strip.X-(v6.Strip.Max-1)*v6.Strip.Step, v6.CX+compactRunLabelGap-8)
+	assert.Equal(t, "Ready", dual.Rows[1].Label)
+
+	var out bytes.Buffer
+	require.NoError(t, template.Page[PageData](template.NewEmbedded(), "dashboard").ExecuteTemplate(&out, page))
+	html := out.String()
+	assert.Contains(t, html, `<div class="view-compact">`)
+	assert.Contains(t, html, `data-set-mode="compact"`)
+	assert.Contains(t, html, `<svg class="graph graph-compact"`)
+	// Check results ping the dots in the compact graph too, and its bubbles are drawn by the script.
+	assert.Contains(t, html, `r="3" data-check="g/1/health__ipv4">`)
+	assert.Contains(t, html, `<g class="g-strip" data-key="strip-g/1/health__ipv4" transform="translate(362 33)" data-draw="bubbles" data-step="6" data-max="37" data-r="2">`)
+
+	// The results for tooltips are in every view.
+	out.Reset()
+	require.NoError(t, template.Page[PageData](template.NewEmbedded(), "dashboard").ExecuteBlock(&out, "dashboard",
+		page.ForView(ViewCompact)))
+	assert.Contains(t, out.String(), `data-results-for="g/1/health__ipv4"`)
+	assert.Contains(t, out.String(), `<div class="view-list" data-omitted></div>`)
 }
