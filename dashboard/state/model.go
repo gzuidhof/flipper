@@ -5,6 +5,7 @@ package state
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -198,6 +199,34 @@ type Event struct {
 	Level     Level     `json:"level"`
 	Message   string    `json:"message"`
 	Detail    string    `json:"detail,omitempty"`
+	// ServerID and ServerName are the server the event is about, if any, so the page can link to it.
+	ServerID   string `json:"server_id,omitempty"`
+	ServerName string `json:"server_name,omitempty"`
+}
+
+// EventMessage is an event's message split around the name of its server, so the page can link the name.
+type EventMessage struct {
+	Before string
+	// Server is the server's name, empty if the event is about no server or the message doesn't mention it.
+	Server string
+	After  string
+}
+
+// MessageParts splits the message around the first mention of the event's server.
+func (e Event) MessageParts() EventMessage {
+	if e.ServerID == "" || e.ServerName == "" {
+		return EventMessage{Before: e.Message}
+	}
+	before, after, ok := strings.Cut(e.Message, e.ServerName)
+	if !ok {
+		return EventMessage{Before: e.Message}
+	}
+	return EventMessage{Before: before, Server: e.ServerName, After: after}
+}
+
+// IsProblem returns true for warnings and errors.
+func (e Event) IsProblem() bool {
+	return e.Level == LevelWarning || e.Level == LevelError
 }
 
 // Clone returns a deep copy of the group, so it can be handed out without sharing memory.

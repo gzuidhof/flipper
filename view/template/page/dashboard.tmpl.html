@@ -29,12 +29,25 @@
 
 {{ define "content" }}
 <div class="dash" data-mode="graph" data-activity="collapsed">
+    <script>
+        // The view to start in, set before the page is drawn: the one picked before, else the list on narrow
+        // screens (the graph would need scrolling sideways) and the graph on others.
+        (() => {
+            let mode = null;
+            try { mode = localStorage.getItem("flipper.view"); } catch {}
+            if (mode !== "list" && mode !== "graph") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
+            document.currentScript.parentElement.dataset.mode = mode;
+        })();
+    </script>
+    <div id="stale" class="stale" role="status" hidden></div>
     <div id="dashboard">{{ template "dashboard" . }}</div>
     <div id="pings" aria-hidden="true"></div>
     <div id="panel" class="panel" hidden>
         <div class="panel-backdrop" data-close-panel></div>
         <aside class="panel-sheet" role="dialog" aria-modal="true" aria-labelledby="panel-title">
             <div class="panel-actions">
+                <button type="button" class="panel-step" data-panel-step="-1" aria-label="Previous server" title="Previous server (←)">‹</button>
+                <button type="button" class="panel-step" data-panel-step="1" aria-label="Next server" title="Next server (→)">›</button>
                 <button type="button" class="panel-link" data-copy data-copy-link>Copy link</button>
                 <button type="button" class="panel-close" data-close-panel aria-label="Close details">✕</button>
             </div>
@@ -87,6 +100,14 @@
 <section class="card activity">
     <div class="activity-head">
         <h2>Activity</h2>
+        {{/* Filters, applied by the script. */}}
+        <div class="activity-filter">
+            <select data-activity-group aria-label="Show the activity of">
+                <option value="">All groups</option>
+                {{ range .Groups }}<option value="{{ .ID }}">{{ .DisplayName }}</option>{{ end }}
+            </select>
+            <label class="check"><input type="checkbox" data-problems-only> Problems only</label>
+        </div>
         <div class="tabs" role="tablist" aria-label="Activity">
             <button type="button" role="tab" data-activity-tab="all">All</button>
             <button type="button" role="tab" data-activity-tab="plans">Plans{{ with .Plans }} <span class="tab-count">{{ len . }}</span>{{ end }}</button>
@@ -99,6 +120,7 @@
         {{ template "event" . }}
         {{ end }}
     </ol>
+    <p class="muted events-none" hidden>No recent events match the filter.</p>
     <div class="activity-foot">
         {{ if gt (len .Events) 10 }}
         <button type="button" class="link-button" data-toggle-activity>
@@ -124,7 +146,7 @@
 
 {{/* "plan" draws a plan: its progress and the floating IPs it moves, with the current health of the servers. */}}
 {{ define "plan" }}
-<li class="plan lvl-{{ .Level }}" data-key="{{ .Key }}">
+<li class="plan lvl-{{ .Level }}" data-key="{{ .Key }}" data-group="{{ .GroupID }}">
     <div class="plan-head">
         <span class="badge">{{ .Label }}</span>
         <span class="ev-group">{{ .GroupName }}</span>
@@ -186,6 +208,7 @@
 <section class="card group" data-key="group-{{ .ID }}">
     <div class="group-head">
         <div class="group-title">
+            <button type="button" class="group-toggle" data-toggle-group aria-expanded="true" aria-label="Collapse {{ .DisplayName }}"></button>
             <h2>{{ .DisplayName }}</h2>
             <span class="mono muted">{{ .ID }}</span>
             <span class="tag">{{ .Provider }}</span>

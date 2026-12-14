@@ -176,6 +176,34 @@
 }
 .group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; }
 .group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.6em; }
+
+/* Groups collapse to their header. */
+.group-toggle {
+    align-self: center;
+    width: 1.4em;
+    height: 1.4em;
+    margin-right: -0.2em;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+.group-toggle::before {
+    content: "";
+    display: block;
+    width: 0.42em;
+    height: 0.42em;
+    margin: auto;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-20%) rotate(45deg);
+    transition: transform 150ms ease;
+}
+.group[data-collapsed] .group-toggle::before { transform: rotate(-45deg); }
+.group-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.group-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.group[data-collapsed] > :not(.group-head) { display: none; }
 .meta { margin-top: 0.3em; color: var(--muted); font-size: 0.8rem; }
 
 .callout {
@@ -470,7 +498,27 @@
 .event.lvl-error .ev-msg, .event.lvl-warning .ev-msg { color: var(--lvl); }
 .ev-detail { color: var(--muted); }
 
-.dash[data-activity="collapsed"] .events > li:nth-child(n+11) { display: none; }
+/* The collapsed log shows the first 10 events: by position until the script runs, then the first 10 that match the
+   filter (it marks the rest .ev-more). */
+.dash[data-activity="collapsed"]:not([data-activity-ready]) .events > li:nth-child(n+11),
+.dash[data-activity="collapsed"] .events > li.ev-more,
+.filtered-out { display: none !important; }
+.activity-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.9em; margin-left: auto; font-size: 0.78rem; }
+.activity-filter select {
+    max-width: 14em;
+    height: 1.9rem;
+    padding: 0 0.4em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+.activity-filter .check { display: inline-flex; align-items: center; gap: 0.35em; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.activity-note { margin-top: 0.4em; }
+.events-none { margin-top: 0.6em; font-size: 0.85rem; }
+.ev-server { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 2px; }
+.ev-server:hover { text-decoration-color: currentColor; }
 .activity-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5em 1em; }
 .activity-all-link { margin-top: 0.6em; font-size: 0.8rem; }
 .back { margin-bottom: 0.9em; font-size: 0.85rem; }
@@ -529,6 +577,21 @@ body.panel-open { overflow: hidden; }
     cursor: pointer;
 }
 .panel-close:hover { border-color: var(--ink); }
+/* Previous and next server, on the left. */
+.panel-step {
+    width: 2em;
+    height: 2em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.panel-step:hover { border-color: var(--ink); }
+.panel-step + .panel-step { margin-right: auto; }
 @keyframes panel-slide { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 @keyframes panel-fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -853,4 +916,26 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
     .server.glow, .g-server.glow .g-box, .stats strong.bump { animation: none; }
     .event.fresh { animation: event-tint 3s ease-out; }
     #panel-body[data-draw] .large-chart g[data-tip-name] { animation: none; }
+}
+
+/* ---- Lost connection: the data shown may be out of date ---- */
+
+.stale {
+    position: sticky;
+    top: 0.5em;
+    z-index: 10;
+    margin-bottom: 1em;
+    padding: 0.6em 0.9em;
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    border-radius: 6px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+.stale[hidden] { display: none; }
+#dashboard { transition: opacity 300ms ease, filter 300ms ease; }
+.dash[data-stale] #dashboard { opacity: 0.6; filter: grayscale(0.6); }
+@media (prefers-reduced-motion: reduce) {
+    #dashboard, .group-toggle::before { transition: none; }
 }

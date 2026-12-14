@@ -28,7 +28,8 @@ const (
 	eventLimit = 100
 	// minRenderInterval limits how often a render is pushed to a page, changes in between are coalesced.
 	minRenderInterval = time.Second
-	// keepaliveInterval is how often a comment is sent on idle streams so proxies don't close them.
+	// keepaliveInterval is how often a "ping" event is sent, so proxies don't close idle streams and the page can
+	// tell a stream that silently died from a quiet one.
 	keepaliveInterval = 15 * time.Second
 )
 
@@ -242,7 +243,7 @@ func (d *Dashboard) stream(w http.ResponseWriter, r *http.Request, page template
 		case <-ctx.Done():
 			return
 		case <-keepalive.C:
-			err = write([]byte(": keepalive\n\n"))
+			err = write(encodeEvent("ping", "1"))
 		case e := <-sub.checks:
 			// Check results are sent right away, so the page can show them as they happen.
 			data, _ := json.Marshal(newCheckMessage(e)) //nolint:errchkjson // Plain struct, can't fail.
@@ -304,7 +305,21 @@ type ActivityData struct {
 	Before uint64
 	// Older is the sequence number to start the next (older) page before, 0 if there are no older events.
 	Older uint64
+	// Group and Problems filter the events: only those of the group (if not empty), only warnings and errors.
+	Group    string
+	Problems bool
+	// Groups are the groups to filter on.
+	Groups []GroupOption
 }
+
+// GroupOption is a group to filter on.
+type GroupOption struct {
+	ID   string
+	Name string
+}
+
+// activityBatch is the number of events read at a time while filtering the activity page.
+const activityBatch = 500
 
 func (d *Dashboard) activityData(r *http.Request) (ActivityData, error) {
 	var data ActivityData
@@ -315,10 +330,33 @@ func (d *Dashboard) activityData(r *http.Request) (ActivityData, error) {
 		}
 		data.Before = seq
 	}
-	// One more than a page, to tell whether there are older events.
-	events, err := d.store.Events(r.Context(), data.Before, activityPageSize+1)
+	data.Group = r.URL.Query().Get("group")
+	data.Problems = r.URL.Query().Get("problems") != ""
+	groups, err := d.store.Groups(r.Context())
 	if err != nil {
-		return data, fmt.Errorf("failed to load events: %w", err)
+		return data, fmt.Errorf("failed to load groups: %w", err)
+	}
+	for _, g := range groups {
+		data.Groups = append(data.Groups, GroupOption{ID: g.ID, Name: g.DisplayName})
+	}
+
+	// One more than a page, to tell whether there are older events. With a filter, events are read in batches
+	// until there are enough that match.
+	var events []state.Event
+	for before := data.Before; len(events) <= activityPageSize; {
+		batch, err := d.store.Events(r.Context(), before, activityBatch)
+		if err != nil {
+			return data, fmt.Errorf("failed to load events: %w", err)
+		}
+		for _, e := range batch {
+			if (data.Group == "" || e.GroupID == data.Group) && (!data.Problems || e.IsProblem()) {
+				events = append(events, e)
+			}
+		}
+		if len(batch) < activityBatch {
+			break
+		}
+		before = batch[len(batch)-1].Seq
 	}
 	if len(events) > activityPageSize {
 		events = events[:activityPageSize]

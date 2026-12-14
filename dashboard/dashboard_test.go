@@ -481,7 +481,7 @@ func TestActivityPage(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, activityPageSize, strings.Count(page, `<li class="event`))
 	assert.Contains(t, page, `data-key="event-151"`) // The newest.
-	assert.Contains(t, page, `href="/activity?before=52"`)
+	assert.Contains(t, page, `href="/activity?before=52&group="`)
 
 	_, older := get("/activity?before=52")
 	assert.Equal(t, 51, strings.Count(older, `<li class="event`))
@@ -491,6 +491,52 @@ func TestActivityPage(t *testing.T) {
 
 	status, _ = get("/activity?before=nope")
 	assert.Equal(t, http.StatusBadRequest, status)
+
+	// Only problems: the 75 failures.
+	_, problems := get("/activity?problems=1")
+	assert.Equal(t, 75, strings.Count(problems, `<li class="event lvl-warning`))
+	assert.Equal(t, 75, strings.Count(problems, `<li class="event`))
+	assert.Contains(t, problems, `name="problems" value="1" checked`)
+
+	// A group without events.
+	_, none := get("/activity?group=nope")
+	assert.Contains(t, none, "No matching events.")
+}
+
+// TestActivityPageFiltersOldEvents checks that filtering reads on past events that don't match, to fill a page.
+func TestActivityPageFiltersOldEvents(t *testing.T) {
+	t.Parallel()
+	d := New(state.NewMemoryStore(0), slog.Default())
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "a", DisplayName: "A", Provider: "mock"})
+	d.recorder.GroupStarted(cfgmodel.GroupConfig{ID: "b", DisplayName: "B", Provider: "mock"})
+	for range 10 {
+		d.recorder.ResourcesPolled("a", time.Now(), errors.New("boom"))
+		d.recorder.ResourcesPolled("a", time.Now(), nil)
+	}
+	// More events of the other group than are read at a time.
+	for range activityBatch {
+		d.recorder.ResourcesPolled("b", time.Now(), errors.New("boom"))
+		d.recorder.ResourcesPolled("b", time.Now(), nil)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/activity?group=a", nil)
+	data, err := d.activityData(req)
+	require.NoError(t, err)
+	assert.Len(t, data.Events, 21) // Started, and 10 failures and recoveries.
+	assert.Zero(t, data.Older)
+	for _, e := range data.Events {
+		assert.Equal(t, "a", e.GroupID)
+	}
+}
+
+func TestEventMessageParts(t *testing.T) {
+	t.Parallel()
+	e := state.Event{Message: "Server web-1 became unhealthy.", ServerID: "1", ServerName: "web-1"}
+	assert.Equal(t, state.EventMessage{Before: "Server ", Server: "web-1", After: " became unhealthy."}, e.MessageParts())
+	assert.Equal(t, state.EventMessage{Before: "Started monitoring."}, state.Event{Message: "Started monitoring."}.MessageParts())
+	// A server that isn't in the message.
+	e.ServerName = "web-2"
+	assert.Equal(t, state.EventMessage{Before: e.Message}, e.MessageParts())
 }
 
 func TestFormatSpan(t *testing.T) {

@@ -22,16 +22,24 @@
     <section class="card activity">
         <div class="activity-head">
             <h2>Activity</h2>
-            <span class="muted small-text">The last 7 days, up to 10,000 events.</span>
+            <form class="activity-filter" method="get" action="/activity" data-autosubmit>
+                <select name="group" aria-label="Show the activity of">
+                    <option value="">All groups</option>
+                    {{ range .Groups }}<option value="{{ .ID }}"{{ if eq .ID $.Group }} selected{{ end }}>{{ .Name }}</option>{{ end }}
+                </select>
+                <label class="check"><input type="checkbox" name="problems" value="1"{{ if .Problems }} checked{{ end }}> Problems only</label>
+                <noscript><button type="submit">Filter</button></noscript>
+            </form>
         </div>
+        <p class="muted small-text activity-note">The last 7 days, up to 10,000 events.</p>
         {{ if .Events }}
         <ol class="events">{{ range .Events }}{{ template "event" . }}{{ end }}</ol>
         {{ else }}
-        <p class="muted">No {{ if .Before }}older {{ end }}events.</p>
+        <p class="muted">No {{ if .Before }}older {{ end }}{{ if or .Group .Problems }}matching {{ end }}events.</p>
         {{ end }}
         <p class="pager">
-            {{ if .Before }}<a href="/activity">← Newest</a>{{ end }}
-            {{ if .Older }}<a href="/activity?before={{ .Older }}">Older →</a>{{ end }}
+            {{ if .Before }}<a href="/activity?group={{ .Group }}{{ if .Problems }}&problems=1{{ end }}">← Newest</a>{{ end }}
+            {{ if .Older }}<a href="/activity?before={{ .Older }}&group={{ .Group }}{{ if .Problems }}&problems=1{{ end }}">Older →</a>{{ end }}
         </p>
     </section>
 </div>

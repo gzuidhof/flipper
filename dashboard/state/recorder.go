@@ -237,12 +237,14 @@ func (r *Recorder) ServerChecked(groupID string, update checker.ServerCheckUpdat
 				}
 			}
 			return []Event{{Level: LevelError, Message: fmt.Sprintf("Server %s became unhealthy.", srv.Name),
-				Detail: strings.Join(failing, "\n")}}
+				Detail: strings.Join(failing, "\n"), ServerID: srv.ID, ServerName: srv.Name}}
 		case update.ServerState.Status == resource.StatusHealthy &&
 			update.PreviousServerState.Status == resource.StatusUnhealthy:
-			return []Event{{Level: LevelSuccess, Message: fmt.Sprintf("Server %s became healthy again.", srv.Name)}}
+			return []Event{{Level: LevelSuccess, Message: fmt.Sprintf("Server %s became healthy again.", srv.Name),
+				ServerID: srv.ID, ServerName: srv.Name}}
 		case update.ServerState.Status == resource.StatusHealthy:
-			return []Event{{Level: LevelInfo, Message: fmt.Sprintf("Server %s is healthy.", srv.Name)}}
+			return []Event{{Level: LevelInfo, Message: fmt.Sprintf("Server %s is healthy.", srv.Name),
+				ServerID: srv.ID, ServerName: srv.Name}}
 		default:
 			return nil
 		}
@@ -407,7 +409,8 @@ func diffResources(prev, g *Group) []Event {
 	var events []Event
 	for _, s := range g.Servers {
 		if prev.server(s.ID) == nil {
-			events = append(events, Event{Level: LevelInfo, Message: fmt.Sprintf("Server %s was added.", s.Name)})
+			events = append(events, Event{Level: LevelInfo, Message: fmt.Sprintf("Server %s was added.", s.Name),
+				ServerID: s.ID, ServerName: s.Name})
 		}
 	}
 	for _, s := range prev.Servers {

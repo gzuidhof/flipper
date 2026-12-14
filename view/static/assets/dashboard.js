@@ -40,6 +40,12 @@
     });
     applyTimeZoneButtons();
 
+    // Filter forms (on the activity page) apply as soon as they change.
+    document.addEventListener("change", (e) => {
+        const form = e.target.closest && e.target.closest("form[data-autosubmit]");
+        if (form) form.submit();
+    });
+
     // Pages without the live dashboard, like the activity page, only show their times.
     if (!document.getElementById("dashboard")) {
         localizeIn([document]);
@@ -138,16 +144,18 @@
             g.setAttribute("transform", "translate(" + x.toFixed(1) + " " + g.dataset.y + ")");
         }
     }
-    const setMode = (mode) => {
+    // The view to start in is set by a script in the page, before it is drawn. Only a view that is picked is
+    // remembered, so narrow screens keep starting in the list until the graph is picked there.
+    const setMode = (mode, remember) => {
         dash.dataset.mode = mode;
         placeGraphCopies();
         pings.replaceChildren(); // They are placed for the other view.
         for (const b of document.querySelectorAll("[data-set-mode]")) {
             b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
         }
-        storage.set("flipper.mode", mode);
+        if (remember) storage.set("flipper.view", mode);
     };
-    setMode(storage.get("flipper.mode") === "list" ? "list" : "graph");
+    setMode(dash.dataset.mode === "list" ? "list" : "graph", false);
 
     // The activity tab. The tabs are part of the live updates, so their selection is applied again after each.
     let activityTab = storage.get("flipper.activityTab") === "plans" ? "plans" : "all";
@@ -158,6 +166,87 @@
         }
     };
     applyActivityTab();
+
+    // The activity can be filtered on a group, and on problems (warnings and errors). The filters are part of the
+    // live updates, so they are applied again after each. The collapsed log shows the first 10 events that match.
+    let activityGroup = storage.get("flipper.activityGroup") || "";
+    let problemsOnly = storage.get("flipper.problemsOnly") === "1";
+    const collapsedEvents = 10;
+    const applyActivityFilter = () => {
+        const select = target.querySelector("[data-activity-group]");
+        if (select) {
+            // A group that is gone shows all again.
+            if (![...select.options].some((o) => o.value === activityGroup)) activityGroup = "";
+            select.value = activityGroup;
+        }
+        const problems = target.querySelector("[data-problems-only]");
+        if (problems) problems.checked = problemsOnly;
+        let shown = 0;
+        for (const ev of target.querySelectorAll(".events > .event")) {
+            const match = (!activityGroup || ev.dataset.group === activityGroup)
+                && (!problemsOnly || ev.classList.contains("lvl-warning") || ev.classList.contains("lvl-error"));
+            if (match) shown++;
+            ev.classList.toggle("filtered-out", !match);
+            ev.classList.toggle("ev-more", match && shown > collapsedEvents);
+        }
+        for (const plan of target.querySelectorAll(".plans > .plan")) {
+            plan.classList.toggle("filtered-out", Boolean(activityGroup) && plan.dataset.group !== activityGroup);
+        }
+        dash.toggleAttribute("data-activity-ready", true);
+        const none = target.querySelector(".events-none");
+        if (none) none.hidden = shown > 0;
+        const more = target.querySelector("[data-toggle-activity]");
+        if (more) {
+            more.hidden = shown <= collapsedEvents;
+            const label = more.querySelector(".when-collapsed");
+            if (label && shown > collapsedEvents) label.textContent = "Show " + (shown - collapsedEvents) + " more";
+        }
+        const all = target.querySelector(".activity-all-link");
+        if (all) {
+            const query = new URLSearchParams();
+            if (activityGroup) query.set("group", activityGroup);
+            if (problemsOnly) query.set("problems", "1");
+            const qs = query.toString();
+            all.href = "/activity" + (qs ? "?" + qs : "");
+        }
+    };
+    dash.addEventListener("change", (e) => {
+        if (e.target.matches("[data-activity-group]")) {
+            activityGroup = e.target.value;
+            storage.set("flipper.activityGroup", activityGroup);
+        } else if (e.target.matches("[data-problems-only]")) {
+            problemsOnly = e.target.checked;
+            storage.set("flipper.problemsOnly", problemsOnly ? "1" : "0");
+        } else {
+            return;
+        }
+        applyActivityFilter();
+    });
+
+    // Groups can be collapsed to their header, remembered by group ID.
+    let collapsedGroups = new Set();
+    try { collapsedGroups = new Set(JSON.parse(storage.get("flipper.collapsedGroups") || "[]")); } catch { /* Ignore. */ }
+    const applyGroupCollapse = () => {
+        for (const group of target.querySelectorAll("section.group[data-key]")) {
+            const collapsed = collapsedGroups.has(group.dataset.key);
+            group.toggleAttribute("data-collapsed", collapsed);
+            const toggle = group.querySelector("[data-toggle-group]");
+            if (toggle) {
+                toggle.setAttribute("aria-expanded", String(!collapsed));
+                const name = group.querySelector(".group-title h2")?.textContent || "group";
+                toggle.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + name);
+            }
+        }
+    };
+    dash.addEventListener("click", (e) => {
+        const toggle = e.target.closest("[data-toggle-group]");
+        if (!toggle) return;
+        const key = toggle.closest("section.group").dataset.key;
+        if (!collapsedGroups.delete(key)) collapsedGroups.add(key);
+        storage.set("flipper.collapsedGroups", JSON.stringify([...collapsedGroups]));
+        applyGroupCollapse();
+        placeGraphCopies(); // The graph of an expanded group can be measured again.
+    });
 
     // Expanded plan diagrams, by plan key. Live updates render them closed, so they are opened again after each.
     const openPlans = new Set();
@@ -178,7 +267,7 @@
     };
     document.addEventListener("click", (e) => {
         const mode = e.target.closest("[data-set-mode]");
-        if (mode) setMode(mode.dataset.setMode);
+        if (mode) setMode(mode.dataset.setMode, true);
         const toggle = e.target.closest("[data-toggle-plan]");
         if (toggle) {
             const key = toggle.closest(".plan").dataset.key;
@@ -459,7 +548,7 @@
 
     const refresh = () => {
         localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
-        applyGraphFocus(); applyMarks(); applyTabStatus(); placeGraphCopies();
+        applyGraphFocus(); applyMarks(); applyTabStatus(); applyActivityFilter(); applyGroupCollapse(); placeGraphCopies();
     };
     refresh();
     setInterval(tick, 1000);
@@ -679,12 +768,13 @@
     };
     // openPanel opens the panel of a server ({group, server}). el is the element that opened it, if any, which
     // gets the focus back when the panel closes.
-    const openPanel = (server, el) => {
+    const openPanel = (server, el, stepping) => {
         if (openServer && openServer.group === server.group && openServer.server === server.server) return;
         openServer = server;
-        opener = el || null;
+        if (!stepping) opener = el || null;
         if (location.hash !== panelHash(server)) history.replaceState(null, "", panelHash(server));
-        panelBody.innerHTML = '<p class="muted">Loading…</p>';
+        // Stepping to another server keeps the current content until the next one is loaded.
+        if (!stepping) panelBody.innerHTML = '<p class="muted">Loading…</p>';
         drawChart = true;
         panel.hidden = false;
         document.body.classList.add("panel-open");
@@ -700,7 +790,30 @@
         hideTip();
         if (opener && opener.isConnected) opener.focus();
     };
+    // The servers in the order of the page, to step through them in the panel.
+    const serverOrder = () => {
+        const seen = new Set();
+        const order = [];
+        for (const el of target.querySelectorAll("[data-open-server][data-group][data-server]")) {
+            const key = el.dataset.group + "/" + el.dataset.server;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            order.push({ group: el.dataset.group, server: el.dataset.server });
+        }
+        return order;
+    };
+    const stepPanel = (step) => {
+        if (!openServer) return;
+        const order = serverOrder();
+        if (order.length < 2) return;
+        const i = order.findIndex((s) => s.group === openServer.group && s.server === openServer.server);
+        // A server that is no longer on the page steps to the first or last.
+        const next = order[i < 0 ? (step > 0 ? 0 : order.length - 1) : (i + step + order.length) % order.length];
+        openPanel(next, null, true);
+    };
     dash.addEventListener("click", (e) => {
+        const step = e.target.closest("[data-panel-step]");
+        if (step) { stepPanel(Number(step.dataset.panelStep)); return; }
         if (e.target.closest("[data-close-panel]")) { closePanel(); return; }
         const range = e.target.closest("[data-chart-range]");
         if (range) {
@@ -718,6 +831,12 @@
     });
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") { closePanel(); return; }
+        if (openServer && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.ctrlKey && !e.metaKey
+            && !(e.target.closest && e.target.closest("input, select, textarea, [role=tab]"))) {
+            e.preventDefault();
+            stepPanel(e.key === "ArrowLeft" ? -1 : 1);
+            return;
+        }
         const el = e.target.closest && e.target.closest('[data-open-server][role="button"]');
         if (el && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
@@ -743,20 +862,53 @@
         setLive("off", "Live updates unavailable");
         return;
     }
-    const es = new EventSource("/v1/state/stream");
-    es.addEventListener("open", () => setLive("on", "Live"));
-    es.addEventListener("error", () => setLive("off", "Reconnecting…"));
-    es.addEventListener("update", (e) => {
+    // When the stream is gone for a while, the page says the data may be out of date. The server pings every 15
+    // seconds, so a stream that stays quiet much longer died without an error: it is opened again.
+    const staleAfter = 10 * 1000;
+    const silentAfter = 40 * 1000;
+    const stale = document.getElementById("stale");
+    let lastHeard = Date.now();
+    let es = null;
+    const heard = () => {
+        lastHeard = Date.now();
+        setLive("on", "Live");
+    };
+    const checkStale = () => {
+        const silent = Date.now() - lastHeard;
+        const isStale = es && (es.readyState !== EventSource.OPEN ? silent > staleAfter : silent > silentAfter);
+        dash.toggleAttribute("data-stale", Boolean(isStale));
+        stale.hidden = !isStale;
+        if (isStale) {
+            const since = new Date(lastHeard);
+            stale.textContent = "Lost the connection to Flipper " + fmtDur(Math.round(silent / 1000)) + " ago. "
+                + "Showing what it reported at " + fmtTime(since) + ", reconnecting…";
+        }
+        if (es && es.readyState === EventSource.OPEN && silent > silentAfter) connect();
+    };
+    const connect = () => {
+        if (es) es.close();
+        es = new EventSource("/v1/state/stream");
+        es.addEventListener("open", heard);
+        es.addEventListener("error", () => setLive("off", "Reconnecting…"));
+        es.addEventListener("ping", heard);
+        es.addEventListener("update", onUpdate);
+        es.addEventListener("check", onCheck);
+    };
+    setInterval(checkStale, 1000);
+    const onUpdate = (e) => {
+        heard();
         const before = snapshot();
         morphInto(target, e.data);
         noticeChanges(before);
         refresh();
         refreshTip();
         loadPanel();
-        setLive("on", "Live");
-    });
-    es.addEventListener("check", (e) => {
+        checkStale();
+    };
+    const onCheck = (e) => {
+        heard();
         if (document.hidden) return;
         try { ping(JSON.parse(e.data)); } catch { /* Ignore malformed events. */ }
-    });
+    };
+    connect();
 })();

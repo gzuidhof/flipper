@@ -3,12 +3,13 @@
 
 {{/* "event" is an entry of the activity log (a state.Event). */}}
 {{ define "event" }}
-<li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}">
+<li class="event lvl-{{ .Level }}" data-key="event-{{ .Seq }}" data-group="{{ .GroupID }}">
     <time class="ev-time mono" datetime="{{ template "iso" .Time }}" data-clock>{{ .Time.UTC.Format "15:04:05" }} UTC</time>
     <span class="ev-dot"></span>
     <div class="ev-body">
         <span class="ev-group">{{ .GroupName }}</span>
-        <span class="ev-msg">{{ .Message }}</span>
+        {{/* The server's name opens its details on the dashboard. */}}
+        {{ with .MessageParts }}<span class="ev-msg">{{ .Before }}{{ if .Server }}<a class="ev-server" href="/#server/{{ $.GroupID }}/{{ $.ServerID }}">{{ .Server }}</a>{{ .After }}{{ end }}</span>{{ end }}
         {{ if .Detail }}<pre class="ev-detail">{{ .Detail }}</pre>{{ end }}
     </div>
 </li>
