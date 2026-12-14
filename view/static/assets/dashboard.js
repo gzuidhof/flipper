@@ -327,15 +327,19 @@
             if (sim) { sim.details = !sim.details; applySimDetails(box, sim); }
             return;
         }
+        // A server's button above the diagram, or its box in the diagram.
         const server = e.target.closest("[data-sim-server]");
         if (server) {
-            const groupID = server.closest(".simulator").dataset.group;
-            const sim = sims.get(groupID);
+            const box = server.closest(".simulator");
+            const sim = sims.get(box.dataset.group);
             if (!sim) return;
             const id = server.dataset.simServer;
-            // A healthy server fails, an unhealthy (or unknown) one recovers; clicking again undoes it.
-            if (!sim.health.delete(id)) sim.health.set(id, server.dataset.status === "healthy" ? "down" : "up");
-            loadSim(groupID);
+            // The button knows the server's real health. A healthy server fails, an unhealthy (or unknown) one
+            // recovers; clicking again undoes it.
+            const button = box.querySelector('button[data-sim-server="' + CSS.escape(id) + '"]');
+            const status = server.dataset.status || (button && button.dataset.status);
+            if (!sim.health.delete(id)) sim.health.set(id, status === "healthy" ? "down" : "up");
+            loadSim(box.dataset.group);
         }
     });
 
@@ -783,9 +787,11 @@
             return ok;
         }
     };
-    // Copy buttons in the graph are SVG, not buttons: Enter and Space press them too.
+    // Copy buttons in the graph and servers in the simulator's diagram are SVG, not buttons: Enter and Space press
+    // them too.
     document.addEventListener("keydown", (e) => {
-        if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches || !e.target.matches('[data-copy][role="button"]')) return;
+        if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches
+            || !e.target.matches('[data-copy][role="button"], g[data-sim-server][role="button"]')) return;
         e.preventDefault();
         e.stopPropagation();
         e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));

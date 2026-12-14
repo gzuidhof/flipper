@@ -1033,3 +1033,9 @@ footer .time-zone { margin-bottom: 1em; color: #777; }
 .sim-server[aria-pressed="true"] { border-color: var(--lvl); background: var(--lvl-bg); }
 .sim-was { color: var(--lvl); font-size: 0.72rem; font-weight: 600; }
 .sim-result { margin-bottom: 0.5em; font-size: 0.85rem; }
+/* The servers in the simulator's diagram can be clicked too. */
+.simulator .d-server[data-sim-server] { cursor: pointer; }
+.simulator .d-server[data-sim-server]:hover rect { stroke: var(--faint); }
+.simulator .d-server[data-sim-server].lvl-error:hover rect { stroke: var(--error); }
+.simulator .d-server[data-sim-server]:focus { outline: none; }
+.simulator .d-server[data-sim-server]:focus-visible rect { stroke: var(--ink); stroke-width: 2; }

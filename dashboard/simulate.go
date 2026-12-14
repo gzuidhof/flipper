@@ -74,8 +74,10 @@ func simulate(g state.Group, s plan.State, down, up map[string]bool) Simulation 
 		view.Moves = append(view.Moves, PlanActionView{Action: a, FromLevel: levels[a.FromServerID], ToLevel: levels[a.ServerID]})
 	}
 	view.Diagram = buildPlanDiagram(view.Moves, g)
-	// The diagram says how the servers are now; the first boxes are the group's servers, in order.
+	// The diagram's servers can be clicked to change their health. It says how they are now; the first boxes are the
+	// group's servers, in order.
 	if view.Diagram != nil {
+		view.Diagram.Simulated = true
 		for i := range min(len(view.Diagram.Servers), len(g.Servers)) {
 			if status, ok := simulated[g.Servers[i].ID]; ok {
 				view.Diagram.Servers[i].Sub = string(status) + " (simulated)"
@@ -90,7 +92,7 @@ func simulate(g state.Group, s plan.State, down, up map[string]bool) Simulation 
 	case view.Changed:
 		view.Summary = "No floating IPs would move."
 	default:
-		view.Summary = "Pick servers above to see where their floating IPs would go."
+		view.Summary = "Pick servers to see where their floating IPs would go."
 	}
 	return view
 }

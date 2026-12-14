@@ -75,6 +75,8 @@ func TestHandlers(t *testing.T) {
 	assert.Contains(t, page, `>0d4c0ffe<`)
 	assert.Contains(t, page, "provider said no")
 	assert.Contains(t, page, `<script src="/static/dashboard.js`)
+	// The plan diagrams in the activity log can't be clicked.
+	assert.NotContains(t, page, `data-sim-server`)
 	// Names and floating IPs can be copied, in the list and in the graph.
 	assert.Contains(t, page, `<button type="button" class="copy" data-copy="server-2"`)
 	assert.Contains(t, page, `<g class="g-copy" data-copy="server-2"`)
@@ -762,7 +764,7 @@ func TestSimulate(t *testing.T) {
 	sim := simulate(groups[0], s, nil, nil)
 	assert.Empty(t, sim.Moves)
 	assert.False(t, sim.Changed)
-	assert.Equal(t, "Pick servers above to see where their floating IPs would go.", sim.Summary)
+	assert.Equal(t, "Pick servers to see where their floating IPs would go.", sim.Summary)
 
 	// server-1 fails and server-2 recovers: the floating IP moves to server-2.
 	sim = simulate(groups[0], s, map[string]bool{"1": true}, map[string]bool{"2": true})
@@ -809,6 +811,8 @@ func TestSimulateHandler(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, body, "1 floating IP would move.")
 	assert.Contains(t, body, `data-sim-server="1" data-status="healthy" aria-pressed="true"`)
+	// The servers in its diagram can be clicked too.
+	assert.Contains(t, body, `data-sim-server="2" role="button" tabindex="0"`)
 
 	status, _ = get("/dashboard/simulate?group=nope")
 	assert.Equal(t, http.StatusNotFound, status)

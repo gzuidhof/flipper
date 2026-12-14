@@ -23,14 +23,18 @@ const (
 // thin line to the server they point at.
 type PlanDiagram struct {
 	Width, Height int
-	FloatingIPs   []DiagramBox
-	Servers       []DiagramBox
-	Edges         []DiagramEdge
+	// Simulated is true for the diagram of a simulation, whose servers can be clicked to change their health.
+	Simulated   bool
+	FloatingIPs []DiagramBox
+	Servers     []DiagramBox
+	Edges       []DiagramEdge
 }
 
 // DiagramBox is a floating IP or server in a plan diagram.
 type DiagramBox struct {
 	GraphBox
+	// ID is the ID of the server or floating IP.
+	ID    string
 	Label string
 	Sub   string
 	// Full is the untruncated name, for the tooltip.
@@ -67,7 +71,7 @@ func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 		serverIndex[id] = len(d.Servers)
 		level = cmp.Or(level, LevelUnknown)
 		d.Servers = append(d.Servers, DiagramBox{
-			Label: truncate(name, diagramNameMax), Full: name, Sub: levelLabel(level), Level: level,
+			ID: id, Label: truncate(name, diagramNameMax), Full: name, Sub: levelLabel(level), Level: level,
 		})
 	}
 	for _, s := range g.Servers {
@@ -96,6 +100,7 @@ func buildPlanDiagram(actions []PlanActionView, g state.Group) *PlanDiagram {
 		}
 		fips = append(fips, f)
 		d.FloatingIPs = append(d.FloatingIPs, DiagramBox{
+			ID:    id,
 			Label: truncate(name, diagramNameMax), Full: name + " · " + ip, Sub: truncate(ip, diagramSubMax),
 			Level: LevelUnknown, Moved: f.move != nil,
 		})
