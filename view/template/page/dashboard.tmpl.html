@@ -592,7 +592,7 @@
         <thead><tr><th>Time</th><th>Check</th><th>Result</th><th>Run</th></tr></thead>
         <tbody>
         {{ range .Results }}
-        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}" data-check-name="{{ .Check }}" data-outcome="{{ if .OK }}ok{{ else }}{{ .StatusCode }} {{ .Error }}{{ end }}">
+        <tr class="{{ if .OK }}lvl-ok{{ else }}lvl-error{{ end }}" data-key="result-{{ .Check }}-{{ .At.UnixNano }}" data-check-name="{{ .Check }}" data-outcome="{{ if .OK }}ok{{ else }}failed {{ .StatusCode }}{{ end }}">
             <td class="mono"><time datetime="{{ template "iso" .At }}" data-clock>{{ .At.UTC.Format "15:04:05" }} UTC</time></td>
             <td>{{ template "swatch" .Color }} {{ .Check }}</td>
             <td class="result" {{ if .Error }}title="{{ .Error }}"{{ end }}>{{ if .OK }}✓ {{ .Latency }}{{ else }}✕ {{ if .StatusCode }}HTTP {{ .StatusCode }}{{ else }}failed{{ end }}{{ end }}</td>
