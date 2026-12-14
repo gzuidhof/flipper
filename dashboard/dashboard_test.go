@@ -75,6 +75,10 @@ func TestHandlers(t *testing.T) {
 	assert.Contains(t, page, `>0d4c0ffe<`)
 	assert.Contains(t, page, "provider said no")
 	assert.Contains(t, page, `<script src="/static/dashboard.js`)
+	// Names and floating IPs can be copied, in the list and in the graph.
+	assert.Contains(t, page, `<button type="button" class="copy" data-copy="server-2"`)
+	assert.Contains(t, page, `<g class="g-copy" data-copy="server-2"`)
+	assert.Contains(t, page, `<g class="g-copy" data-copy="192.0.2.1"`)
 
 	assert.Contains(t, get("/v1/state"), `"display_name": "My Group"`)
 

@@ -633,6 +633,21 @@ body.panel-open { overflow: hidden; }
 }
 .copy:hover, .copy:focus-visible { background: var(--surface-2); color: var(--ink); opacity: 1; }
 .copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.server-head .copy, .detail-head .copy { flex: none; margin-left: -0.2em; }
+.chip-name { display: inline-flex; align-items: center; }
+
+/* Copy buttons in the graph, placed after their text by the script. With a mouse they show on the node under it. */
+.g-copy { color: var(--muted); cursor: pointer; }
+.g-copy:focus { outline: none; }
+.g-copy-bg { fill: transparent; }
+.g-copy-icon { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.g-copy:hover, .g-copy:focus-visible { color: var(--ink); }
+.g-copy:hover .g-copy-bg { fill: var(--surface-2); }
+.g-copy:focus-visible .g-copy-bg { stroke: var(--ink); stroke-width: 1.5; }
+@media (hover: hover) {
+    .g-copy { opacity: 0; transition: opacity 120ms ease; }
+    .g-node:hover .g-copy, .g-copy:focus-visible { opacity: 1; }
+}
 
 /* ---- Overlays, above the panel: live check pings, copy confirmations and tooltips ---- */
 

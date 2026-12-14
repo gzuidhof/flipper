@@ -58,6 +58,10 @@
 {{/* "copy" is a small button that copies the given text. */}}
 {{ define "copy" }}<button type="button" class="copy" data-copy="{{ . }}" title="Copy {{ . }}" aria-label="Copy {{ . }}"></button>{{ end }}
 
+{{/* "gcopy" is a copy button in the graph, for the text drawn right before it: the script places it after that
+     text, MaxX is its position for text that runs long (and until the script measured it), Y the top of the icon. */}}
+{{ define "gcopy" }}<g class="g-copy" data-copy="{{ .Text }}" data-max-x="{{ .MaxX }}" data-y="{{ .Y }}" transform="translate({{ .MaxX }} {{ .Y }})" role="button" tabindex="0" aria-label="Copy {{ .Text }}"><title>Copy {{ .Text }}</title><rect class="g-copy-bg" x="-2" y="-2" width="16" height="16" rx="3"></rect><svg class="g-copy-icon" width="12" height="12" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 9.5h.5"></path></svg></g>{{ end }}
+
 {{/* "ago" renders a time relative to now, updated every second by the script. */}}
 {{ define "ago" }}{{ if .IsZero }}never{{ else }}<time datetime="{{ template "iso" . }}" data-ago>{{ ago . }} ago</time>{{ end }}{{ end }}
 
@@ -269,7 +273,7 @@
 
 {{ define "fip" }}
 <span class="chip{{ if .MovingTo }} chip-moving{{ end }}" data-key="fip-{{ .ID }}" title="{{ .Location }} / {{ .NetworkZone }}{{ if ge .ResourceIndex 0 }} · index {{ .ResourceIndex }}{{ end }}">
-    {{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}
+    <span class="chip-name">{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}{{ template "copy" .Name }}</span>
     <span class="chip-ip"><span class="mono">{{ .IP }}</span>{{ template "copy" .IP }}</span>
     {{ if .MovingTo }}<span class="moving">→ {{ .MovingTo }}</span>{{ end }}
     {{ if .DefaultTarget }}<span class="default-target" title="Default target when all servers are healthy: {{ .DefaultTarget }}">default {{ .DefaultTarget }}</span>{{ end }}
@@ -280,7 +284,7 @@
 <article class="server lvl-{{ .Level }}" data-key="server-{{ .ID }}" data-status-key="{{ .GroupID }}/{{ .ID }}">
     <div class="server-head">
         <span class="dot"></span>
-        <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>
+        <h3>{{ if .URL }}<a href="{{ .URL }}">{{ .Name }}</a>{{ else }}{{ .Name }}{{ end }}</h3>{{ template "copy" .Name }}
         <span class="server-status">{{ .Status }}{{ if not .StatusSince.IsZero }} for {{ template "dur" .StatusSince }}{{ end }}</span>
     </div>
     <p class="meta mono">
@@ -355,7 +359,9 @@
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
         <text class="g-title" x="14" y="19">{{ .Label }}</text>
+        {{ template "gcopy" (dict "Text" .Name "MaxX" (sub .W 22) "Y" 9) }}
         <text class="g-sub" x="14" y="36">{{ .Sub.Text }}</text>
+        {{ template "gcopy" (dict "Text" .IP "MaxX" (sub .W 22) "Y" 26) }}
         <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
     </g>
     {{ end }}
@@ -380,6 +386,7 @@
         {{ else }}
         <text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text>
         {{ end }}
+        {{ template "gcopy" (dict "Text" .Server.Name "MaxX" 280 "Y" 17) }}
         <text class="g-status" x="{{ sub .W 12 }}" y="27" text-anchor="end">{{ .Server.Status }}</text>
         {{ range .Lines }}<text class="g-sub" x="30" y="{{ .Y }}">{{ if ne .Text .Full }}<title>{{ .Full }}</title>{{ end }}{{ .Text }}</text>{{ end }}
         {{ range .Checks }}
@@ -432,7 +439,7 @@
 <div class="detail lvl-{{ .Server.Level }}">
     <div class="detail-head">
         <span class="dot"></span>
-        <h2 id="panel-title">{{ if .Server.URL }}<a href="{{ .Server.URL }}">{{ .Server.Name }}</a>{{ else }}{{ .Server.Name }}{{ end }}</h2>
+        <h2 id="panel-title">{{ if .Server.URL }}<a href="{{ .Server.URL }}">{{ .Server.Name }}</a>{{ else }}{{ .Server.Name }}{{ end }}</h2>{{ template "copy" .Server.Name }}
     </div>
     <p class="meta">
         <strong class="detail-status">{{ .Server.Status }}</strong>{{ if not .Server.StatusSince.IsZero }} for {{ template "dur" .Server.StatusSince }}{{ end }}

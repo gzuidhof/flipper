@@ -126,8 +126,21 @@
     // The dashboard and the detail panel are both updated live.
     const roots = [target, panelBody];
     // View mode and the expanded activity log live outside #dashboard, so they survive live updates.
+    // Copy buttons in the graph go right after the name or IP they copy. SVG text doesn't flow, so they are placed
+    // by measuring it; text in the hidden view can't be measured, so they are placed again when the view changes.
+    function placeGraphCopies() {
+        for (const g of target.querySelectorAll(".graph .g-copy")) {
+            const prev = g.previousElementSibling;
+            const text = prev && (prev.matches("text") ? prev : prev.querySelector("text"));
+            const length = text ? text.getComputedTextLength() : 0;
+            if (!length) continue;
+            const x = Math.min(Number(text.getAttribute("x")) + length + 5, Number(g.dataset.maxX));
+            g.setAttribute("transform", "translate(" + x.toFixed(1) + " " + g.dataset.y + ")");
+        }
+    }
     const setMode = (mode) => {
         dash.dataset.mode = mode;
+        placeGraphCopies();
         pings.replaceChildren(); // They are placed for the other view.
         for (const b of document.querySelectorAll("[data-set-mode]")) {
             b.setAttribute("aria-pressed", String(b.dataset.setMode === mode));
@@ -446,7 +459,7 @@
 
     const refresh = () => {
         localize(); tick(); applyActivityTab(); applyPlanToggles(); applyResultRuns(); applyChartTime();
-        applyGraphFocus(); applyMarks(); applyTabStatus();
+        applyGraphFocus(); applyMarks(); applyTabStatus(); placeGraphCopies();
     };
     refresh();
     setInterval(tick, 1000);
@@ -582,6 +595,13 @@
             return ok;
         }
     };
+    // Copy buttons in the graph are SVG, not buttons: Enter and Space press them too.
+    document.addEventListener("keydown", (e) => {
+        if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches || !e.target.matches('[data-copy][role="button"]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    }, true);
     document.addEventListener("click", async (e) => {
         const button = e.target.closest("[data-copy]");
         if (!button) return;
