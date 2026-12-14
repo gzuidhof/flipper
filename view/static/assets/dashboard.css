@@ -42,7 +42,7 @@
 /* ---- Base ---- */
 
 .dash {
-    max-width: 1200px;
+    max-width: 1400px;
     margin: 0 auto;
     padding: 1.25em 1em 3em;
     font-size: 0.9rem;
@@ -237,7 +237,7 @@
 .servers {
     display: grid;
     /* At most two cards in a row within the page's width, so each has room for its checks. */
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
     gap: 0.9em;
     margin-top: 1em;
 }
