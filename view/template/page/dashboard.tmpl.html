@@ -14,6 +14,7 @@
 <div class="mode" role="group" aria-label="View">
     <button type="button" data-set-mode="list" aria-pressed="false">List</button>
     <button type="button" data-set-mode="graph" aria-pressed="true">Graph</button>
+    <button type="button" data-set-mode="compact" aria-pressed="false" title="The graph with a line per server and floating IP">Compact</button>
 </div>
 {{ end }}
 
@@ -35,7 +36,7 @@
         (() => {
             let mode = null;
             try { mode = localStorage.getItem("flipper.view"); } catch {}
-            if (mode !== "list" && mode !== "graph") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
+            if (mode !== "list" && mode !== "graph" && mode !== "compact") mode = matchMedia("(max-width: 700px)").matches ? "list" : "graph";
             document.currentScript.parentElement.dataset.mode = mode;
         })();
     </script>
@@ -291,6 +292,7 @@
     <p class="muted">Waiting for the first poll of the provider…</p>
     {{ else }}
     <div class="view-graph">{{ template "graph" .Graph }}</div>
+    <div class="view-compact">{{ template "graph" .CompactGraph }}</div>
     <div class="view-list">
     <div class="servers">
         {{ range .Servers }}{{ template "server" . }}{{ else }}<p class="muted">No servers found.</p>{{ end }}
@@ -315,7 +317,7 @@
 
     <div class="group-foot">
         {{ if or .Graph.FloatingIPs .Graph.Servers }}
-        <p class="graph-legend muted view-graph">
+        <p class="graph-legend muted view-graphs">
             <span class="legend-line"></span> points at
             <span class="legend-line legend-pending"></span> about to move
             <span class="legend-line legend-default"></span> default target when all servers are healthy
@@ -421,10 +423,15 @@
         <title>{{ .Name }} · {{ .IP }} · {{ .Location }} / {{ .NetworkZone }}{{ if .MovingTo }} · moving to {{ .MovingTo }}{{ end }}</title>
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
+        {{ if $.Compact }}
+        <text class="g-title" x="12" y="16">{{ .Label }}</text>
+        <text class="g-sub" x="{{ sub .W 10 }}" y="16" text-anchor="end">{{ .Address.Text }}</text>
+        {{ else }}
         <text class="g-title" x="14" y="19">{{ .Label }}</text>
         {{ template "gcopy" (dict "Text" .Name "MaxX" (sub .W 22) "Y" 9) }}
         <text class="g-sub" x="14" y="36">{{ .Sub.Text }}</text>
         {{ template "gcopy" (dict "Text" .IP "MaxX" (sub .W 22) "Y" 26) }}
+        {{ end }}
         <circle class="g-port" cx="{{ .W }}" cy="{{ div .H 2 }}" r="3"></circle>
     </g>
     {{ end }}
@@ -432,8 +439,12 @@
     {{ with .Outside }}
     <g class="g-node g-outside lvl-unknown" transform="translate({{ .X }} {{ .Y }})" data-node="outside">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
+        {{ if $.Compact }}
+        <text class="g-title" x="12" y="16">Outside this group<title>Flipper leaves these floating IPs alone</title></text>
+        {{ else }}
         <text class="g-title" x="14" y="19">Outside this group</text>
         <text class="g-sub" x="14" y="36">Flipper leaves these floating IPs alone</text>
+        {{ end }}
     </g>
     {{ end }}
 
@@ -443,6 +454,17 @@
         aria-label="Show details of {{ .Server.Name }}">
         <rect class="g-box" width="{{ .W }}" height="{{ .H }}" rx="6"></rect>
         <path class="g-accent" d="{{ .Accent }}"></path>
+        {{ if $.Compact }}
+        <title>{{ .Title }}</title>
+        <circle class="g-dot" cx="16" cy="17" r="4.5"></circle>
+        {{ if .Server.URL }}
+        <a href="{{ .Server.URL }}"><text class="g-title" x="28" y="21">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
+        {{ else }}
+        <text class="g-title" x="28" y="21">{{ .Label }}</text>
+        {{ end }}
+        {{ range .Checks }}<circle class="g-check-dot lvl-{{ .Level }}" cx="{{ .CX }}" cy="{{ .CY }}" r="4" data-check="{{ .Key }}"><title>{{ .Title }}</title></circle>{{ end }}
+        <text class="g-status" x="{{ sub .W 12 }}" y="21" text-anchor="end">{{ .Server.Status }}</text>
+        {{ else }}
         <circle class="g-dot" cx="18" cy="23" r="5"></circle>
         {{ if .Server.URL }}
         <a href="{{ .Server.URL }}"><text class="g-title" x="30" y="27">{{ .Label }}<title>{{ .Server.Name }}</title></text></a>
@@ -480,6 +502,7 @@
             </g>
             {{ end }}
         </g>
+        {{ end }}
         {{ end }}
     </g>
     {{ end }}

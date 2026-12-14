@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/gzuidhof/flipper/dashboard/state"
 )
@@ -38,8 +39,28 @@ const (
 	checkLabelMax = 18
 )
 
+// The compact graph has a line per node: a floating IP's name and address, a server's name, a dot per check, and
+// its status. The rest is in the server's details.
+const (
+	compactFIPHeight    = 24
+	compactServerHeight = 30
+	compactNodeGap      = 6
+
+	compactFIPNameMax    = 18
+	compactFIPAddressMax = 24
+	compactServerNameMax = 24
+
+	// Check dots are between compactChecksX and compactChecksEnd, compactCheckStep apart, or closer if there are
+	// many.
+	compactChecksX   = 210
+	compactChecksEnd = serverWidth - 92
+	compactCheckStep = 13
+)
+
 // Graph is a group drawn as floating IPs (left) pointing at servers (right).
 type Graph struct {
+	// Compact is true for the compact graph, see buildCompactGraph.
+	Compact       bool
 	Width, Height int
 	FloatingIPs   []GraphFloatingIP
 	Servers       []GraphServer
@@ -61,6 +82,8 @@ type GraphFloatingIP struct {
 	FloatingIPView
 	Label string
 	Sub   GraphText
+	// Address is the IP address, shortened to fit, in the compact graph.
+	Address GraphText
 	// Accent is the path of the colored strip on the left of the node.
 	Accent string
 	// Level is the style level of the floating IP, following the health of the server it points at.
@@ -80,6 +103,8 @@ type GraphServer struct {
 	Checks []GraphCheck
 	// Chart is the latency chart of the checks, nil if there are no results yet.
 	Chart *Chart
+	// Title is the tooltip of the node in the compact graph: the server's name, location and IPs.
+	Title string
 }
 
 // GraphText is a line of text in a node, shortened to fit. Full is the whole text.
@@ -128,7 +153,20 @@ func nodeID(kind, id string) string {
 }
 
 func buildGraph(gv GroupView) Graph {
-	g := Graph{Width: graphWidth}
+	return layoutGraph(gv, false)
+}
+
+// buildCompactGraph draws the group with a line per node, to fit groups with many servers and floating IPs.
+func buildCompactGraph(gv GroupView) Graph {
+	return layoutGraph(gv, true)
+}
+
+func layoutGraph(gv GroupView, compact bool) Graph {
+	g := Graph{Width: graphWidth, Compact: compact}
+	gap, fipH := nodeGap, fipHeight
+	if compact {
+		gap, fipH = compactNodeGap, compactFIPHeight
+	}
 
 	serverIndex := map[string]int{}
 	for i, s := range gv.Servers {
@@ -138,61 +176,22 @@ func buildGraph(gv GroupView) Graph {
 	// Servers column.
 	y := 0
 	for _, s := range gv.Servers {
-		node := GraphServer{
-			Server: s,
-			Label:  truncate(s.Name, serverNameMax),
-			Level:  s.Level,
+		var node GraphServer
+		if compact {
+			node = compactServerNode(s)
+		} else {
+			node = serverNode(s, gv.window)
 		}
-
-		// The name is on the first line, then the location and IPs. IPv6 gets a line of its own, it's long.
-		first := s.Location
-		if s.IPv4 != "" {
-			first += " · " + s.IPv4
-		}
-		lines := []string{first}
-		if s.IPv6 != "" {
-			lines = append(lines, s.IPv6)
-		}
-		y0 := 27
-		for i, l := range lines {
-			node.Lines = append(node.Lines, GraphText{Y: y0 + (i+1)*serverTextLine, Text: truncate(l, serverLineMax), Full: l})
-		}
-		headHeight := y0 + len(lines)*serverTextLine + 9
-
-		for j, c := range s.Checks {
-			title := fmt.Sprintf("%s: %s", checkLabel(c.Check), c.State)
-			if c.LastError != "" {
-				title += " · " + c.LastError
-			} else if l := formatLatency(c.LastDuration); l != "" {
-				title += " · " + l
-			}
-			node.Checks = append(node.Checks, GraphCheck{
-				CheckView: c,
-				CX:        20,
-				CY:        headHeight + j*checkRowHeight + 4,
-				StreakX:   checkStreakX,
-				SwatchX:   checkSwatchX,
-				Label:     shortCheckLabel(c.Check),
-				Title:     title,
-				History:   historyBubblesFor(c.Samples),
-			})
-		}
-		height := headHeight + len(s.Checks)*checkRowHeight
-		if chart := buildNodeChart(s.Checks, height+6, gv.window); chart != nil {
-			node.Chart = chart
-			height = chart.Y + chart.H + 6
-		}
-		height += serverPadBottom
-		node.GraphBox = GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: height}
+		node.X, node.Y = graphWidth-graphPadding-serverWidth, y
 		node.Accent = accentTop(serverWidth)
 		g.Servers = append(g.Servers, node)
-		y += height + nodeGap
+		y += node.H + gap
 	}
 	if len(gv.Outside) > 0 {
-		g.Outside = &GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: fipHeight}
-		y += fipHeight + nodeGap
+		g.Outside = &GraphBox{X: graphWidth - graphPadding - serverWidth, Y: y, W: serverWidth, H: fipH}
+		y += fipH + gap
 	}
-	rightHeight := max(0, y-nodeGap)
+	rightHeight := max(0, y-gap)
 
 	// Floating IPs column, ordered by the server they point at to keep lines from crossing.
 	type sortedFIP struct {
@@ -221,17 +220,22 @@ func buildGraph(gv GroupView) Graph {
 		if i, ok := serverIndex[f.TargetID]; ok {
 			level = g.Servers[i].Level
 		}
-		g.FloatingIPs = append(g.FloatingIPs, GraphFloatingIP{
-			GraphBox:       GraphBox{X: graphPadding, Y: y, W: fipWidth, H: fipHeight},
+		node := GraphFloatingIP{
+			GraphBox:       GraphBox{X: graphPadding, Y: y, W: fipWidth, H: fipH},
 			FloatingIPView: f.FloatingIPView,
 			Label:          truncate(f.Name, fipNameMax),
 			Sub:            fipSub(f.FloatingIPView),
-			Accent:         accentLeft(fipHeight),
+			Accent:         accentLeft(fipH),
 			Level:          level,
-		})
-		y += fipHeight + nodeGap
+		}
+		if compact {
+			node.Label = truncate(f.Name, compactFIPNameMax)
+			node.Address = GraphText{Text: truncate(f.IP, compactFIPAddressMax), Full: f.IP}
+		}
+		g.FloatingIPs = append(g.FloatingIPs, node)
+		y += fipH + gap
 	}
-	leftHeight := max(0, y-nodeGap)
+	leftHeight := max(0, y-gap)
 
 	// Center the shorter column against the taller one.
 	height := max(leftHeight, rightHeight)
@@ -249,6 +253,88 @@ func buildGraph(gv GroupView) Graph {
 
 	g.Edges = buildEdges(g, serverIndex)
 	return g
+}
+
+// serverNode is a server with its location and IPs, its checks with their recent results, and a latency chart.
+func serverNode(s ServerView, window chartWindow) GraphServer {
+	node := GraphServer{
+		Server: s,
+		Label:  truncate(s.Name, serverNameMax),
+		Level:  s.Level,
+	}
+
+	// The name is on the first line, then the location and IPs. IPv6 gets a line of its own, it's long.
+	first := s.Location
+	if s.IPv4 != "" {
+		first += " · " + s.IPv4
+	}
+	lines := []string{first}
+	if s.IPv6 != "" {
+		lines = append(lines, s.IPv6)
+	}
+	y0 := 27
+	for i, l := range lines {
+		node.Lines = append(node.Lines, GraphText{Y: y0 + (i+1)*serverTextLine, Text: truncate(l, serverLineMax), Full: l})
+	}
+	headHeight := y0 + len(lines)*serverTextLine + 9
+
+	for j, c := range s.Checks {
+		node.Checks = append(node.Checks, GraphCheck{
+			CheckView: c,
+			CX:        20,
+			CY:        headHeight + j*checkRowHeight + 4,
+			StreakX:   checkStreakX,
+			SwatchX:   checkSwatchX,
+			Label:     shortCheckLabel(c.Check),
+			Title:     checkTitle(c),
+			History:   historyBubblesFor(c.Samples),
+		})
+	}
+	height := headHeight + len(s.Checks)*checkRowHeight
+	if chart := buildNodeChart(s.Checks, height+6, window); chart != nil {
+		node.Chart = chart
+		height = chart.Y + chart.H + 6
+	}
+	node.W, node.H = serverWidth, height+serverPadBottom
+	return node
+}
+
+// compactServerNode is a server on a single line: its name, a dot per check and its status.
+func compactServerNode(s ServerView) GraphServer {
+	node := GraphServer{
+		Server: s,
+		Label:  truncate(s.Name, compactServerNameMax),
+		Level:  s.Level,
+		Title:  strings.Join(slices.DeleteFunc([]string{s.Name, s.Location, s.IPv4, s.IPv6}, isEmpty), " · "),
+	}
+	node.W, node.H = serverWidth, compactServerHeight
+	step := compactCheckStep
+	if n := len(s.Checks); n > 1 {
+		step = min(step, (compactChecksEnd-compactChecksX)/(n-1))
+	}
+	for j, c := range s.Checks {
+		node.Checks = append(node.Checks, GraphCheck{
+			CheckView: c,
+			CX:        compactChecksX + j*step,
+			CY:        17,
+			Label:     shortCheckLabel(c.Check),
+			Title:     checkTitle(c),
+		})
+	}
+	return node
+}
+
+func isEmpty(s string) bool { return s == "" }
+
+// checkTitle is the tooltip of a check in a server node: its state, and the last error or latency.
+func checkTitle(c CheckView) string {
+	title := fmt.Sprintf("%s: %s", checkLabel(c.Check), c.State)
+	if c.LastError != "" {
+		title += " · " + c.LastError
+	} else if l := formatLatency(c.LastDuration); l != "" {
+		title += " · " + l
+	}
+	return title
 }
 
 // buildEdges draws a line from every floating IP to the server it points at, a dashed one to the server it is

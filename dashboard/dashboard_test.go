@@ -817,3 +817,53 @@ func TestSimulateHandler(t *testing.T) {
 	status, _ = get("/dashboard/simulate?group=nope")
 	assert.Equal(t, http.StatusNotFound, status)
 }
+
+func TestCompactGraph(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	g := state.Group{ID: "g", DisplayName: "Group", HasResources: true}
+	for i := range 8 {
+		id := strconv.Itoa(i + 1)
+		server := state.Server{ID: id, Name: "server-" + id, Status: "healthy", Location: "fsn1",
+			IPv4: "10.0.0." + id, IPv6: "2001:db8::" + id}
+		for _, c := range []string{"health", "ready", "origin"} {
+			server.Checks = append(server.Checks, state.Check{ID: c + "__ipv4", ConfigID: c, DisplayName: c,
+				IPVersion: "ipv4", State: "healthy", LastRun: now, LastDuration: time.Millisecond,
+				History: []state.Sample{{At: now, OK: true, Duration: time.Millisecond, State: "healthy"}}})
+		}
+		g.Servers = append(g.Servers, server)
+		for _, v := range []string{"v4", "v6"} {
+			g.FloatingIPs = append(g.FloatingIPs, state.FloatingIP{ID: v + id, Name: "fip-" + v + "-" + id,
+				IP: "192.0.2." + id, TargetID: id})
+		}
+	}
+	page := buildPage([]state.Group{g}, nil, nil, now)
+	full, compact := page.Groups[0].Graph, page.Groups[0].CompactGraph
+
+	assert.True(t, compact.Compact)
+	assert.Len(t, compact.Servers, 8)
+	assert.Len(t, compact.FloatingIPs, 16)
+	assert.Len(t, compact.Edges, len(full.Edges))
+	assert.Less(t, compact.Height*2, full.Height, "compact %d, full %d", compact.Height, full.Height)
+	for _, s := range compact.Servers {
+		assert.Equal(t, compactServerHeight, s.H)
+		assert.Equal(t, "server-"+s.Server.ID+" · fsn1 · 10.0.0."+s.Server.ID+" · 2001:db8::"+s.Server.ID, s.Title)
+		require.Len(t, s.Checks, 3)
+		// The check dots fit between the name and the status.
+		assert.GreaterOrEqual(t, s.Checks[0].CX, compactChecksX)
+		assert.LessOrEqual(t, s.Checks[2].CX, compactChecksEnd)
+	}
+
+	// Many checks are drawn closer together to fit.
+	s := compactServerNode(ServerView{Server: state.Server{Name: "s", Checks: make([]state.Check, 20)},
+		Checks: make([]CheckView, 20)})
+	assert.LessOrEqual(t, s.Checks[19].CX, compactChecksEnd)
+
+	var out bytes.Buffer
+	require.NoError(t, template.Page[PageData](template.NewEmbedded(), "dashboard").ExecuteTemplate(&out, page))
+	html := out.String()
+	assert.Contains(t, html, `<div class="view-compact">`)
+	assert.Contains(t, html, `data-set-mode="compact"`)
+	// Check results ping the dots in the compact graph too.
+	assert.Contains(t, html, `<circle class="g-check-dot lvl-ok" cx="210" cy="17" r="4" data-check="g/1/health__ipv4">`)
+}

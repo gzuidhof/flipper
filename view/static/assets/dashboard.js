@@ -157,7 +157,7 @@
         }
         if (remember) storage.set("flipper.view", mode);
     };
-    setMode(dash.dataset.mode === "list" ? "list" : "graph", false);
+    setMode(["list", "compact"].includes(dash.dataset.mode) ? dash.dataset.mode : "graph", false);
 
     // The activity tab. The tabs are part of the live updates, so their selection is applied again after each.
     let activityTab = storage.get("flipper.activityTab") === "plans" ? "plans" : "all";

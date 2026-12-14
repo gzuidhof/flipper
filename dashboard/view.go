@@ -45,8 +45,9 @@ type GroupView struct {
 	Unassigned []FloatingIPView
 	// Outside are floating IPs that point at servers that are not part of the group.
 	Outside []FloatingIPView
-	// Graph is the group drawn as a graph, only set for the page.
-	Graph Graph
+	// Graph is the group drawn as a graph, only set for the page. CompactGraph is the same with a line per node.
+	Graph        Graph
+	CompactGraph Graph
 	// Availability is the share of check results that passed in the last 24 hours, nil without history.
 	Availability *Availability
 	// ExpiringCerts are the checks whose certificate expires within 14 days, or expired.
@@ -203,6 +204,7 @@ func buildPage(groups []state.Group, events []state.Event, hist historyFunc, now
 	for _, g := range groups {
 		gv := buildGroupView(g, hist, newChartWindow(now, smallChartSpan, smallChartSize))
 		gv.Graph = buildGraph(gv)
+		gv.CompactGraph = buildCompactGraph(gv)
 		page.Groups = append(page.Groups, gv)
 
 		page.Stats.Groups++
